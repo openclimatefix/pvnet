@@ -31,8 +31,11 @@ Some more structured notes on experiments we have performed with PVNet are
 ```bash
 git clone git@github.com:openclimatefix/PVNet.git
 cd PVNet
-pip install .
+pip install ".[train]"
 ```
+
+The `train` extra adds the dependencies for training. Without it, `pip install .` installs only
+what is needed to download a model from Hugging Face and run inference.
 
 The commit history is extensive. To save download time, use a depth of 1:
 ```bash
@@ -43,13 +46,13 @@ This means only the latest commit and its associated files will be downloaded.
 Next, in the PVNet repo, install PVNet as an editable package:
 
 ```bash
-pip install -e .
+pip install -e ".[train]"
 ```
 
 ### Additional development dependencies
 
 ```bash
-pip install ".[dev]"
+pip install --group dev
 ```
 
 

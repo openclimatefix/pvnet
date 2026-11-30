@@ -8,7 +8,7 @@ import pytest
 import torch
 import xarray as xr
 from ocf_data_sampler.config import load_yaml_configuration, save_yaml_configuration
-from ocf_data_sampler.numpy_sample.common_types import TensorBatch
+from ocf_data_sampler.datasets import TensorBatch
 from omegaconf import OmegaConf
 
 from pvnet.datamodule import PVNetDataModule

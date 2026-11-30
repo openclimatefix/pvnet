@@ -8,14 +8,14 @@ import torch
 import torch.nn.functional as F
 import wandb
 import xarray as xr
-from ocf_data_sampler.numpy_sample.common_types import TensorBatch
+from ocf_data_sampler.datasets import TensorBatch
 from ocf_data_sampler.torch_datasets.utils.torch_batch_utils import copy_batch_to_device
 
 from pvnet.datamodule import collate_fn
 from pvnet.models.base_model import BaseModel
 from pvnet.optimizers import AbstractOptimizer
 from pvnet.training.plots import plot_sample_forecasts, wandb_line_plot
-from pvnet.utils import validate_batch_against_config
+from pvnet.training.utils import validate_batch_against_config
 
 
 class PVNetLightningModule(pl.LightningModule):

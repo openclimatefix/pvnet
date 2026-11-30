@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from pvnet.utils import validate_batch_against_config, validate_gpu_config
+from pvnet.training.utils import validate_batch_against_config, validate_gpu_config
 
 
 def test_validate_batch_against_config(batch, late_fusion_model):
@@ -36,7 +36,7 @@ def test_validate_gpu_config_rejects_multi_gpu_configs_when_multiple_gpus_availa
     monkeypatch,
 ):
     """Reject configs that may use multiple GPUs when multiple GPUs are available."""
-    monkeypatch.setattr("pvnet.utils.torch.cuda.device_count", lambda: 2)
+    monkeypatch.setattr("pvnet.training.utils.torch.cuda.device_count", lambda: 2)
 
     with pytest.raises(ValueError, match="does not support multi-GPU training"):
         validate_gpu_config(trainer_cfg(trainer))
@@ -57,7 +57,7 @@ def test_validate_gpu_config_allows_configs_when_only_one_gpu_available(
     monkeypatch,
 ):
     """Do not raise if multi-GPU training is impossible on the current machine."""
-    monkeypatch.setattr("pvnet.utils.torch.cuda.device_count", lambda: 1)
+    monkeypatch.setattr("pvnet.training.utils.torch.cuda.device_count", lambda: 1)
 
     validate_gpu_config(trainer_cfg(trainer))
 
@@ -77,7 +77,7 @@ def test_validate_gpu_config_allows_single_device_configs(
     monkeypatch,
 ):
     """Allow configs that cannot use multiple CUDA GPUs."""
-    monkeypatch.setattr("pvnet.utils.torch.cuda.device_count", lambda: 2)
+    monkeypatch.setattr("pvnet.training.utils.torch.cuda.device_count", lambda: 2)
 
     validate_gpu_config(trainer_cfg(trainer))
 

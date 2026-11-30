@@ -9,39 +9,46 @@ authors = [{name="Peter Dudfield", email="info@openclimatefix.org"}]
 dynamic = ["version"]
 license={file="LICENCE"}
 readme = {file="README.md", content-type="text/markdown"}
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.12,<3.15"
 
+# Core dependencies cover downloading models from Hugging Face and running inference
 dependencies = [
-    "ocf-data-sampler>=1.0.19",
+    "ocf-data-sampler",
+    "torch>=2.0.0",
+    "huggingface-hub",
+    "safetensors",
+    "hydra-core",
+    "omegaconf",
+    "pyyaml",
+    "einops",
+]
+
+[project.optional-dependencies]
+train = [
+    "lightning",
+    "wandb",
+    "matplotlib",
     "numpy",
     "pandas",
-    "matplotlib",
     "xarray",
     "h5netcdf",
-    "torch>=2.0.0",
-    "lightning",
-    "typer",
-    "sqlalchemy",
-    "fsspec[s3]",
-    "wandb",
-    "huggingface-hub",
-    "tqdm",
-    "omegaconf",
-    "hydra-core",
     "rich",
-    "einops",
-    "safetensors",
     "jinja2",
-    "weasyprint",
+    "typer",
 ]
 
 [dependency-groups]
 dev=[
+    "pvnet[train]",
     "ruff",
     "mypy",
     "pytest",
     "pytest-cov",
 ]
+
+# TODO: Replace with a version constraint once ocf-data-sampler v2 is released
+[tool.uv.sources]
+ocf-data-sampler = { git = "https://github.com/openclimatefix/ocf-data-sampler", branch = "part_45" }
 
 [tool.setuptools-git-versioning]
 enabled = true
