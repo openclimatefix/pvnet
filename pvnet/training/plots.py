@@ -44,28 +44,22 @@ def plot_sample_forecasts(
     batch: TensorBatch,
     y_hat: torch.Tensor,
     quantiles: list[float] | None,
-    key_to_plot: str,
 ) -> plt.Figure:
     """Plot a batch of data and the forecast from that batch"""
 
-    y = batch[key_to_plot].cpu().numpy()
+    y = batch["generation_target"].cpu().numpy()
     y_hat = y_hat.cpu().numpy()
-    forecast_length = y_hat.shape[1]
-    ids = batch["location_id"].cpu().numpy().squeeze()
-    times_utc = pd.to_datetime(
-        batch["time_utc"].cpu().numpy().squeeze().astype("datetime64[ns]")
-    )
+    ids = batch["location_id"]
+    times_utc = batch["generation_target_time_utc"].cpu().numpy()
     batch_size = y.shape[0]
 
     fig, axes = plt.subplots(4, 4, figsize=(16, 16))
 
     for i, ax in enumerate(axes.ravel()[:batch_size]):
 
-        # Crop to the forecast window only
-        forecast_times = times_utc[i][-forecast_length:]
-        y_no_history = y[i][-forecast_length:]
+        forecast_times = pd.to_datetime(times_utc[i], unit="s")
 
-        ax.plot(forecast_times, y_no_history, marker=".", color="k", label=r"$y$")
+        ax.plot(forecast_times, y[i], marker=".", color="k", label=r"$y$")
 
         if quantiles is None:
             ax.plot(
@@ -101,7 +95,7 @@ def plot_sample_forecasts(
     for ax in axes[-1, :]:
         ax.set_xlabel("Time (hour of day)")
 
-    title =  f"Normed {key_to_plot.upper()} output"
+    title =  "Normed generation output"
     
     plt.suptitle(title)
     plt.tight_layout()

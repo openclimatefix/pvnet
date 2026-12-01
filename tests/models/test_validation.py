@@ -15,7 +15,7 @@ def test_validate_batch_against_config(batch, late_fusion_model):
 def test_validate_batch_against_config_raises_error(late_fusion_model):
     """Test that the validation raises an error for a mismatched batch."""
     # Create batch that is missing required NWP data
-    minimal_batch = {"generation": torch.randn(2, 17)}
+    minimal_batch = {"generation_target": torch.randn(2, 16)}
     with pytest.raises(ValueError, match="Model uses NWP data but 'nwp' missing from batch."):
         validate_batch_against_config(batch=minimal_batch, model=late_fusion_model)
 
@@ -90,7 +90,7 @@ def test_validate_batch_longer_sequence(batch, late_fusion_model):
     exp_len = late_fusion_model.history_len + late_fusion_model.forecast_len + 1
 
     longer_batch = {
-        "satellite_actual": torch.randn(
+        "satellite": torch.randn(
             1,
             enc.sequence_length,
             actual_ch,
@@ -98,7 +98,8 @@ def test_validate_batch_longer_sequence(batch, late_fusion_model):
             enc.image_size_pixels,
         ),
         "nwp": batch["nwp"],
-        "generation": batch["generation"],
+        "generation_input": batch["generation_input"],
+        "generation_target": batch["generation_target"],
         "solar_azimuth": torch.randn(1, exp_len + 1),
         "solar_elevation": torch.randn(1, exp_len + 1),
     }
@@ -116,7 +117,7 @@ def test_validate_batch_against_shorter_sequence(late_fusion_model):
     actual_ch = enc.in_channels - int(late_fusion_model.add_image_embedding_channel)
     
     short_batch = {
-        "satellite_actual": torch.randn(
+        "satellite": torch.randn(
             1, 
             1,
             actual_ch, 
@@ -125,5 +126,5 @@ def test_validate_batch_against_shorter_sequence(late_fusion_model):
         ),
     }
     
-    with pytest.raises(ValueError, match="Sat too short"):
+    with pytest.raises(ValueError, match="Sat sequence mismatch"):
         validate_batch_against_config(batch=short_batch, model=late_fusion_model)

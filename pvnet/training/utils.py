@@ -99,10 +99,9 @@ def validate_batch_against_config(
             raise ValueError("Model uses NWP data but 'nwp' missing from batch.")
 
         for source, enc in model.nwp_encoders_dict.items():
-            if (src_data := nwp_dict.get(source)) is None:
+            if (nwp_tensor := nwp_dict.get(source)) is None:
                 raise ValueError(f"NWP source '{source}' missing from batch['nwp'].")
 
-            nwp_tensor = src_data["nwp"]
             exp_ch = enc.in_channels - int(model.add_image_embedding_channel)
             _, actual_seq, actual_ch, h, w = nwp_tensor.shape
 
@@ -116,8 +115,8 @@ def validate_batch_against_config(
 
     # Satellite validation
     if model.include_sat:
-        if (sat_data := batch.get("satellite_actual")) is None:
-            raise ValueError("Model uses sat data but 'satellite_actual' missing from batch.")
+        if (sat_data := batch.get("satellite")) is None:
+            raise ValueError("Model uses sat data but 'satellite' missing from batch.")
 
         enc = model.sat_encoder
         exp_ch = enc.in_channels - int(model.add_image_embedding_channel)
@@ -130,8 +129,10 @@ def validate_batch_against_config(
             )
             raise ValueError(msg)
 
-        if actual_seq < enc.sequence_length:
-            raise ValueError(f"Sat too short: exp {enc.sequence_length}, got {actual_seq}")
+        if actual_seq != enc.sequence_length:
+            raise ValueError(
+                f"Sat sequence mismatch: exp {enc.sequence_length}, got {actual_seq}"
+            )
 
     if model.include_sun:
         exp_len = model.history_len + model.forecast_len + 1
@@ -145,16 +146,17 @@ def validate_batch_against_config(
             if actual_seq != exp_len:
                 raise ValueError(f"Sun {key} mismatch: exp {exp_len}, got {actual_seq}")
 
-    key = "generation"
-    if key in batch:
-        total_minutes = model.history_minutes + model.forecast_minutes
-        expected_len = total_minutes // model.interval_minutes + 1
-        expected_shape = (batch[key].shape[0], expected_len)
-        actual_shape = tuple(batch[key].shape)
-        if actual_shape != expected_shape:
-            raise ValueError(
-                f"Generation data shape mismatch: expected {expected_shape}, got {actual_shape}"
-            )
+    for key, expected_len in (
+        ("generation_input", model.history_len + 1),
+        ("generation_target", model.forecast_len),
+    ):
+        if key in batch:
+            expected_shape = (batch[key].shape[0], expected_len)
+            actual_shape = tuple(batch[key].shape)
+            if actual_shape != expected_shape:
+                raise ValueError(
+                    f"{key} shape mismatch: expected {expected_shape}, got {actual_shape}"
+                )
 
     logger.info("Batch shape validation successful.")
 

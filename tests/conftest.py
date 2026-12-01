@@ -1,6 +1,5 @@
 import os
 
-import dask.array
 import hydra
 import numpy as np
 import pandas as pd
@@ -17,26 +16,21 @@ from pvnet.models import LateFusionModel
 _top_test_directory = os.path.dirname(os.path.realpath(__file__))
 
 
-uk_sat_area_string = """msg_seviri_rss_3km:
-    description: MSG SEVIRI Rapid Scanning Service area definition with 3 km resolution
-    projection:
-        proj: geos
-        lon_0: 9.5
-        h: 35785831
-        x_0: 0
-        y_0: 0
-        a: 6378169
-        rf: 295.488065897014
-        no_defs: null
-        type: crs
-    shape:
-        height: 298
-        width: 615
-    area_extent:
-        lower_left_xy: [28503.830075263977, 5090183.970808983]
-        upper_right_xy: [-1816744.1169023514, 4196063.827395439]
-        units: m
-    """
+uk_sat_area = {
+    "msg_seviri_rss_3km": {
+        "projection": {
+            "proj": "geos",
+            "lon_0": 9.5,
+            "h": 35785831,
+            "x_0": 0,
+            "y_0": 0,
+            "a": 6378169,
+            "rf": 295.488065897014,
+            "no_defs": None,
+            "type": "crs",
+        },
+    },
+}
 
 
 @pytest.fixture(scope="session")
@@ -54,25 +48,23 @@ def sat_zarr_path(session_tmp_path) -> str:
     y = np.linspace(start=4191563, stop=5304712, num=100)
     x = np.linspace(start=15002, stop=-1824245, num=100)
 
-    coords = (
-        ("variable", variables),
-        ("time", times),
-        ("y_geostationary", y),
-        ("x_geostationary", x),
+    coords = {
+        "channel": variables,
+        "time_utc": times,
+        "y_geostationary": y,
+        "x_geostationary": x,
+    }
+
+    data = np.zeros(shape=[len(v) for v in coords.values()], dtype=np.float32)
+
+    ds = xr.Dataset(
+        data_vars={"data": (tuple(coords), data)},
+        coords=coords,
+        attrs={"area": uk_sat_area},
     )
-
-    data = dask.array.zeros(
-        shape=tuple(len(coord_values) for _, coord_values in coords),
-        chunks=(-1, 10, -1, -1),
-        dtype=np.float32,
-    )
-
-    attrs = {"area": uk_sat_area_string}
-
-    ds = xr.DataArray(data=data, coords=coords, attrs=attrs).to_dataset(name="data")
 
     zarr_path = session_tmp_path / "test_sat.zarr"
-    ds.to_zarr(zarr_path)
+    ds.to_zarr(zarr_path, encoding={"data": {"chunks": (len(variables), 10, len(y), len(x))}})
 
     return zarr_path
 
@@ -85,25 +77,24 @@ def ukv_zarr_path(session_tmp_path) -> str:
     x = np.linspace(-239_000, 857_000, 200)
     y = np.linspace(-183_000, 1425_000, 200)
     
-    coords = (
-        ("init_time", init_times),
-        ("variable", variables),
-        ("step", steps),
-        ("x", x),
-        ("y", y),
-    )
+    coords = {
+        "init_time_utc": init_times,
+        "variable": variables,
+        "step": steps,
+        "x_osgb": x,
+        "y_osgb": y,
+    }
 
-    data = dask.array.random.uniform(
+    data = np.random.uniform(
         low=0,
         high=200,
-        size=tuple(len(coord_values) for _, coord_values in coords),
-        chunks=(1, -1, -1, 50, 50),
+        size=[len(v) for v in coords.values()],
     ).astype(np.float32)
 
-    ds = xr.DataArray(data=data, coords=coords).to_dataset(name="UKV")
+    ds = xr.Dataset(data_vars={"UKV": (tuple(coords), data)}, coords=coords)
 
     zarr_path = session_tmp_path / "ukv_nwp.zarr"
-    ds.to_zarr(zarr_path)
+    ds.to_zarr(zarr_path, encoding={"UKV": {"chunks": (1, len(variables), len(steps), 50, 50)}})
     return zarr_path
 
 
@@ -115,40 +106,55 @@ def ecmwf_zarr_path(session_tmp_path) -> str:
     lons = np.arange(-12.0, 3.0, 0.1)
     lats = np.arange(48.0, 65.0, 0.1)
 
-    coords = (
-        ("init_time", init_times),
-        ("variable", variables),
-        ("step", steps),
-        ("longitude", lons),
-        ("latitude", lats),
-    )
+    coords = {
+        "init_time_utc": init_times,
+        "variable": variables,
+        "step": steps,
+        "longitude": lons,
+        "latitude": lats,
+    }
 
-    data = dask.array.random.uniform(
+    data = np.random.uniform(
         low=0,
         high=200,
-        size=tuple(len(coord_values) for _, coord_values in coords),
-        chunks=(1, -1, -1, 50, 50),
+        size=[len(v) for v in coords.values()],
     ).astype(np.float32)
 
-    ds = xr.DataArray(data=data, coords=coords).to_dataset(name="ECMWF_UK")
+    ds = xr.Dataset(data_vars={"ECMWF_UK": (tuple(coords), data)}, coords=coords)
 
     zarr_path = session_tmp_path / "ukv_ecmwf.zarr"
-    ds.to_zarr(zarr_path)
+    ds.to_zarr(
+        zarr_path, encoding={"ECMWF_UK": {"chunks": (1, len(variables), len(steps), 50, 50)}}
+    )
     yield zarr_path
+
+
+@pytest.fixture(scope="session")
+def locations_csv_path(session_tmp_path) -> str:
+    location_ids = [str(i) for i in range(318)]
+    # Rough UK bounding box
+    lat_min, lat_max = 49.9, 58.7
+    lon_min, lon_max = -8.6, 1.8
+
+    # Generate random uniform points
+    df_locations = pd.DataFrame(
+        {
+            "location_id": location_ids,
+            "longitude": np.random.uniform(lon_min, lon_max, len(location_ids)),
+            "latitude": np.random.uniform(lat_min, lat_max, len(location_ids)),
+        }
+    )
+
+    csv_path = session_tmp_path / "locations.csv"
+    df_locations.to_csv(csv_path, index=False)
+    return csv_path
 
 
 @pytest.fixture(scope="session")
 def generation_zarr_path(session_tmp_path) -> str:
 
     times = pd.date_range("2023-01-01 00:00", "2023-01-02 00:00", freq="30min")
-    location_ids = np.arange(318)
-    # Rough UK bounding box
-    lat_min, lat_max = 49.9, 58.7
-    lon_min, lon_max = -8.6, 1.8
-
-    # Generate random uniform points
-    latitudes = np.random.uniform(lat_min, lat_max, len(location_ids)).astype("float64")
-    longitudes = np.random.uniform(lon_min, lon_max, len(location_ids)).astype("float64")
+    location_ids = [str(i) for i in range(318)]
 
     capacity = np.ones((len(times), len(location_ids)))
 
@@ -163,8 +169,6 @@ def generation_zarr_path(session_tmp_path) -> str:
         coords={
             "time_utc": times,
             "location_id": location_ids,
-            "latitude": ("location_id", latitudes),
-            "longitude": ("location_id", longitudes),
         },
     )
 
@@ -179,15 +183,17 @@ def data_config_path(
     sat_zarr_path, 
     ukv_zarr_path, 
     ecmwf_zarr_path, 
-    generation_zarr_path
+    generation_zarr_path,
+    locations_csv_path,
 ) -> str:  
     
-    # Populate the config with the generated zarr paths
+    # Populate the config with the generated data paths
     config = load_yaml_configuration(f"{_top_test_directory}/test_data/data_config.yaml")
-    config.input_data.nwp["ukv"].zarr_path = str(ukv_zarr_path)
-    config.input_data.nwp["ecmwf"].zarr_path = str(ecmwf_zarr_path)
-    config.input_data.satellite.zarr_path = str(sat_zarr_path)
-    config.input_data.generation.zarr_path = str(generation_zarr_path)
+    config.nwp["ukv"].zarr_path = str(ukv_zarr_path)
+    config.nwp["ecmwf"].zarr_path = str(ecmwf_zarr_path)
+    config.satellite.zarr_path = str(sat_zarr_path)
+    config.generation.zarr_path = str(generation_zarr_path)
+    config.sampling_grid.locations_csv_path = str(locations_csv_path)
 
     filename = f"{session_tmp_path}/data_config.yaml"
     save_yaml_configuration(config, filename)
@@ -214,7 +220,7 @@ def batch(streamed_datamodule) -> TensorBatch:
 
 @pytest.fixture(scope="session")
 def satellite_batch_component(batch) -> torch.Tensor:
-    return torch.swapaxes(batch["satellite_actual"], 1, 2).float()
+    return torch.swapaxes(batch["satellite"], 1, 2).float()
 
 
 @pytest.fixture()
@@ -276,7 +282,7 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
             res_block_layers=2,
             dropout_frac=0.0,
         ),
-        location_id_mapping={i:i for i in range(1, 318)},
+        location_id_mapping={str(i): i for i in range(318)},
         embedding_dim=16,
         include_sun=True,
         include_generation_history=True,

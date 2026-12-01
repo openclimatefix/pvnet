@@ -1,8 +1,6 @@
 """The default composite model architecture for PVNet"""
 
-import logging
 from collections import OrderedDict
-from typing import Any
 
 import torch
 from ocf_data_sampler.datasets import TensorBatch
@@ -13,8 +11,6 @@ from pvnet.models.base_model import BaseModel
 from pvnet.models.late_fusion.basic_blocks import ImageEmbedding
 from pvnet.models.late_fusion.encoders.basic_blocks import AbstractNWPSatelliteEncoder
 from pvnet.models.late_fusion.linear_networks.basic_blocks import AbstractLinearNetwork
-
-logger = logging.getLogger(__name__)
 
 
 class LateFusionModel(BaseModel):
@@ -43,7 +39,7 @@ class LateFusionModel(BaseModel):
         include_sun: bool = True,
         include_time: bool = False,
         t0_embedding_dim: int = 0,
-        location_id_mapping: dict[Any, int] | None = None,
+        location_id_mapping: dict[str, int] | None = None,
         embedding_dim: int = 16,
         forecast_minutes: int = 30,
         history_minutes: int = 60,
@@ -80,8 +76,8 @@ class LateFusionModel(BaseModel):
             include_time: Include sine and cosine of dates and times.
             t0_embedding_dim: Shape of the embedding of the init-time (t0) of the forecast. Not used
                 if set to 0.
-            location_id_mapping: A dictionary mapping the location ID to an integer. ID embedding is
-                not used if this is not provided.
+            location_id_mapping: A dictionary mapping each location ID to an embedding index.
+                Required if `embedding_dim` is set or `add_image_embedding_channel` is True.
             embedding_dim: Number of embedding dimensions to use for location ID.
             forecast_minutes: The amount of minutes that should be forecasted.
             history_minutes: The default amount of historical minutes that are used.
@@ -117,20 +113,15 @@ class LateFusionModel(BaseModel):
         self.interval_minutes = interval_minutes
         self.min_sat_delay_minutes = min_sat_delay_minutes
 
-        if self.location_id_mapping is None:
-            logger.warning(
-                "location_id_mapping` is not provided, defaulting to outdated GSP mapping(0 to 317)"
-            )
-
-            # Note 318 is the 2024 UK GSP count, so this is a temporary fix
-            # for models trained with this default embedding
-            self.location_id_mapping = {i: i for i in range(318)}
-
-        # in the future location_id_mapping could be None,
-        # and in this case use_id_embedding should be False
         self.use_id_embedding = self.embedding_dim is not None
 
-        if self.use_id_embedding:
+        # Both the ID embedding and the image embedding channels index by location
+        if self.use_id_embedding or self.add_image_embedding_channel:
+            if self.location_id_mapping is None:
+                raise ValueError(
+                    "location_id_mapping is required when embedding_dim is set or "
+                    "add_image_embedding_channel is True"
+                )
             num_embeddings = max(self.location_id_mapping.values()) + 1
 
         # Number of features expected by the output_network
@@ -241,11 +232,11 @@ class LateFusionModel(BaseModel):
     def forward(self, x: TensorBatch) -> torch.Tensor:
         """Run model forward"""
 
-        if self.use_id_embedding:
-            # eg: x['location_id'] = [1] with location_id_mapping = {1:0}, would give [0]
+        if self.use_id_embedding or self.add_image_embedding_channel:
+            # eg: x["location_id"] = ["abc"] with location_id_mapping = {"abc": 0}, would give [0]
             id = torch.tensor(
-                [self.location_id_mapping[i.item()] for i in x["location_id"]],
-                device=x["location_id"].device,
+                [self.location_id_mapping[i] for i in x["location_id"]],
+                device=x["t0"].device,
                 dtype=torch.int64,
             )
 
@@ -253,7 +244,7 @@ class LateFusionModel(BaseModel):
         # ******************* Satellite imagery *************************
         if self.include_sat:
             # Shape: batch_size, seq_length, channel, height, width
-            sat_data = x["satellite_actual"][:, : self.sat_sequence_len]
+            sat_data = x["satellite"]
             sat_data = torch.swapaxes(sat_data, 1, 2).float()  # switch time and channels
 
             if self.add_image_embedding_channel:
@@ -265,10 +256,8 @@ class LateFusionModel(BaseModel):
             # Loop through potentially many NMPs
             for nwp_source in self.nwp_encoders_dict:
                 # Shape: batch_size, seq_len, n_chans, height, width
-                nwp_data = x["nwp"][nwp_source]["nwp"].float()
+                nwp_data = x["nwp"][nwp_source].float()
                 nwp_data = torch.swapaxes(nwp_data, 1, 2)  # Switch time and channels
-                # Some NWP variables in our input data have overflowed to NaN
-                nwp_data = torch.clip(nwp_data, min=-50, max=50)
 
                 if self.add_image_embedding_channel:
                     nwp_data = self.nwp_embed_dict[nwp_source](nwp_data, id)
@@ -279,7 +268,7 @@ class LateFusionModel(BaseModel):
         # *********************** Generation Data *************************************
         # Add generation yield history
         if self.include_generation_history:
-            generation_history = x["generation"][:, : self.history_len + 1].float()
+            generation_history = x["generation_input"].float()
             generation_history = generation_history.reshape(generation_history.shape[0], -1)
             modes["generation"] = generation_history
 

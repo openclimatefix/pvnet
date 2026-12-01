@@ -94,7 +94,7 @@ class PVNetLightningModule(pl.LightningModule):
         """Run training step"""
         y_hat = self.model(batch)
 
-        y = batch["generation"][:, -self.model.forecast_len :]
+        y = batch["generation_target"]
 
         losses = self._calculate_common_losses(y, y_hat)
         losses = {f"{k}/train": v for k, v in losses.items()}
@@ -146,14 +146,12 @@ class PVNetLightningModule(pl.LightningModule):
     def _store_val_predictions(self, batch: TensorBatch, y_hat: torch.Tensor) -> None:
         """Internally store the validation predictions"""
 
-        y = batch["generation"][:, -self.model.forecast_len :].cpu().numpy()
+        y = batch["generation_target"].cpu().numpy()
         # .float() as numpy has no bfloat16 dtype
         # Fails under precision="bf16-mixed"
         y_hat = y_hat.float().cpu().numpy()
-        ids = batch["location_id"].cpu().numpy()
-        init_times_utc = pd.to_datetime(
-            batch["time_utc"][:, self.model.history_len + 1].cpu().numpy().astype("datetime64[ns]")
-        )
+        ids = np.array(batch["location_id"])
+        init_times_utc = pd.to_datetime(batch["t0"].cpu().numpy(), unit="s")
 
         if self.model.use_quantile_regression:
             p_levels = self.model.output_quantiles
@@ -181,8 +179,6 @@ class PVNetLightningModule(pl.LightningModule):
         self._val_horizon_maes: list[np.array] = []
         if self.model.use_quantile_regression:
             self._val_quantiles: list[np.array] = []
-        if self.current_epoch == 0:
-            self._val_persistence_horizon_maes: list[np.array] = []
 
         # Plot some sample forecasts
         val_dataset = self.trainer.val_dataloaders.dataset
@@ -212,7 +208,6 @@ class PVNetLightningModule(pl.LightningModule):
                     batch,
                     y_hat,
                     quantiles=self.model.output_quantiles,
-                    key_to_plot="generation",
                 )
 
                 plot_name = f"val_forecast_samples/sample_set_{plot_num}"
@@ -232,7 +227,7 @@ class PVNetLightningModule(pl.LightningModule):
         # Internally store the val predictions
         self._store_val_predictions(batch, y_hat)
 
-        y = batch["generation"][:, -self.model.forecast_len :]
+        y = batch["generation_target"]
 
         losses = self._calculate_common_losses(y, y_hat)
         losses = {f"{k}/val": v for k, v in losses.items()}
@@ -254,40 +249,6 @@ class PVNetLightningModule(pl.LightningModule):
         losses.update({f"val_step_MAE/step_{i:03}": m for i, m in enumerate(mae_step)})
         losses.update({f"val_step_MSE/step_{i:03}": m for i, m in enumerate(mse_step)})
 
-        # Calculate the persistance losses - we only need to do this once per training run
-        # not every epoch
-        if self.current_epoch==0:
-            # Need to find last valid value before forecast
-            target_data = batch["generation"]
-            history_data = target_data[:, :-(self.model.forecast_len)]
-            
-            # Find where values aren't dropped
-            valid_mask = history_data >= 0
-            
-            # Last valid value index for each sample
-            flipped_mask = valid_mask.float().flip(dims=[1])
-            last_valid_indices_flipped = torch.argmax(flipped_mask, dim=1)
-            last_valid_indices = history_data.shape[1] - 1 - last_valid_indices_flipped
-            
-            # Grab those last valid values
-            batch_indices = torch.arange(
-                history_data.shape[0], 
-                device=history_data.device
-            )
-            last_valid_values = history_data[batch_indices, last_valid_indices]
-
-            y_persist = (
-                last_valid_values.unsqueeze(1).expand(-1, self.model.forecast_len)
-            )
-            mae_step_persist, mse_step_persist = self._calculate_step_metrics(y, y_persist)
-            self._val_persistence_horizon_maes.append(mae_step_persist)
-            losses.update(
-                {
-                    "MAE/val_persistence": mae_step_persist.mean(),
-                    "MSE/val_persistence": mse_step_persist.mean(),
-                }
-            )
-
         # Log the metrics
         self.log_dict(losses, on_step=False, on_epoch=True, batch_size=y.size(0))
 
@@ -299,11 +260,6 @@ class PVNetLightningModule(pl.LightningModule):
 
         val_horizon_maes = np.mean(self._val_horizon_maes, axis=0)
         self._val_horizon_maes = []
-
-        # We only run this on the first epoch
-        if self.current_epoch == 0:
-            val_persistence_horizon_maes = np.mean(self._val_persistence_horizon_maes, axis=0)
-            self._val_persistence_horizon_maes = []
 
         if isinstance(self.logger, pl.loggers.WandbLogger):
             # Calculate and log extreme error metrics
@@ -368,18 +324,4 @@ class PVNetLightningModule(pl.LightningModule):
                 wandb.log(
                     {"quantile_quantile": qq_plot},
                     step=self.trainer.global_step,                
-                )
-
-            # Create persistence horizon accuracy curve but only on first epoch
-            if self.current_epoch == 0:
-                persist_horizon_mae_plot = wandb_line_plot(
-                    x=np.arange(self.model.forecast_len),
-                    y=val_persistence_horizon_maes,
-                    xlabel="Horizon step",
-                    ylabel="MAE",
-                    title="Val persistence horizon loss curve",
-                )
-                wandb.log(
-                    {"persistence_val_horizon_mae_plot": persist_horizon_mae_plot},
-                    step=self.trainer.global_step,
                 )

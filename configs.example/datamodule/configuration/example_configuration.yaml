@@ -1,281 +1,203 @@
-general:
-  description: Example config for producing PVNet samples
-  name: example_config
+sampling_grid:
+  # Path to the locations CSV, with columns location_id, longitude and latitude
+  locations_csv_path: PLACEHOLDER.csv
+  t0_resolution_minutes: 30
 
-input_data:
-
-  generation:
-    # Path to GSP data in zarr format
-    # e.g. gs://solar-pv-nowcasting-data/PV/GSP/v7/pv_gsp.zarr
-    zarr_path: PLACEHOLDER.zarr
-    interval_start_minutes: -60
-    # Specified for intraday currently
-    interval_end_minutes: 480
-    time_resolution_minutes: 30
-    # Random value from the list below will be chosen as the delay when dropout is used
-    # If set to null no dropout is applied. Only values before t0 are dropped out for GSP.
-    # Values after t0 are assumed as targets and cannot be dropped.
-    dropout_timedeltas_minutes: []
-    dropout_fraction: 0 # Fraction of samples with dropout
-
-  nwp:
-
-    ecmwf:
-      provider: ecmwf
-      # Path to ECMWF NWP data in zarr format
-      # n.b. It is not necessary to use multiple or any NWP data. These entries can be removed
-      zarr_path: PLACEHOLDER.zarr
-      interval_start_minutes: -60
-      # Specified for intraday currently
-      interval_end_minutes: 480
-      time_resolution_minutes: 60
-      channels:
-        - t2m # 2-metre temperature
-        - dswrf # downwards short-wave radiation flux
-        - dlwrf # downwards long-wave radiation flux
-        - hcc # high cloud cover
-        - mcc # medium cloud cover
-        - lcc # low cloud cover
-        - tcc # total cloud cover
-        - sde # snow depth water equivalent
-        - sr # direct solar radiation
-        - duvrs # downwards UV radiation at surface
-        - prate # precipitation rate
-        - u10 # 10-metre U component of wind speed
-        - u100 # 100-metre U component of wind speed
-        - u200 # 200-metre U component of wind speed
-        - v10 # 10-metre V component of wind speed
-        - v100 # 100-metre V component of wind speed
-        - v200 # 200-metre V component of wind speed
-      # The following channels are accumulated and need to be diffed
-      accum_channels:
-        - dswrf # downwards short-wave radiation flux
-        - dlwrf # downwards long-wave radiation flux
-        - sr # direct solar radiation
-        - duvrs # downwards UV radiation at surface
-      image_size_pixels_height: 24
-      image_size_pixels_width: 24
-      dropout_timedeltas_minutes: [-360]
-      dropout_fraction: 1.0 # Fraction of samples with dropout
-      max_staleness_minutes: null
-      normalisation_constants:
-        t2m:
-          mean: 283.48333740234375
-          std: 3.692270040512085
-        dswrf:
-          mean: 11458988.0
-          std: 13025427.0
-        dlwrf:
-          mean: 27187026.0
-          std: 15855867.0
-        hcc:
-          mean: 0.3961029052734375
-          std: 0.42244860529899597
-        mcc:
-          mean: 0.3288780450820923
-          std: 0.38039860129356384
-        lcc:
-          mean: 0.44901806116104126
-          std: 0.3791404366493225
-        tcc:
-          mean: 0.7049227356910706
-          std: 0.37487083673477173
-        sde:
-          mean: 8.107526082312688e-05
-          std: 0.000913831521756947  # Mapped from "sd" in the Python file
-        sr:
-          mean: 12905302.0
-          std: 16294988.0
-        duvrs:
-          mean: 1305651.25
-          std: 1445635.25
-        prate:
-          mean: 3.108070450252853e-05
-          std: 9.81039775069803e-05
-        u10:
-          mean: 1.7677178382873535
-          std: 5.531515598297119
-        u100:
-          mean: 2.393547296524048
-          std: 7.2320556640625
-        u200:
-          mean: 2.7963004112243652
-          std: 8.049470901489258
-        v10:
-          mean: 0.985887885093689
-          std: 5.411230564117432
-        v100:
-          mean: 1.4244288206100464
-          std: 6.944501876831055
-        v200:
-          mean: 1.6010299921035767
-          std: 7.561611652374268
-        # Added diff_ keys for the channels under accum_channels:
-        diff_dlwrf:
-          mean: 1136464.0
-          std: 131942.03125
-        diff_dswrf:
-          mean: 420584.6875
-          std: 715366.3125
-        diff_duvrs:
-          mean: 48265.4765625
-          std: 81605.25
-        diff_sr:
-          mean: 469169.5
-          std: 818950.6875
-
-    ukv:
-      provider: ukv
-      # Path to UKV NWP data in zarr format
-      # e.g. gs://solar-pv-nowcasting-data/NWP/UK_Met_Office/UKV_intermediate_version_7.zarr
-      # n.b. It is not necessary to use multiple or any NWP data. These entries can be removed
-      zarr_path: PLACEHOLDER.zarr
-      interval_start_minutes: -60
-      # Specified for intraday currently
-      interval_end_minutes: 480
-      time_resolution_minutes: 60
-      channels:
-        - t # 2-metre temperature
-        - dswrf # downwards short-wave radiation flux
-        - dlwrf # downwards long-wave radiation flux
-        - hcc # high cloud cover
-        - mcc # medium cloud cover
-        - lcc # low cloud cover
-        - sde # snow depth water equivalent
-        - r # relative humidty
-        - vis # visibility
-        - si10 # 10-metre wind speed
-        - wdir10 # 10-metre wind direction
-        - prate # precipitation rate
-        # These variables exist in CEDA training data but not in the live MetOffice live service
-        - hcct # height of convective cloud top, meters above surface. NaN if no clouds
-        - cdcb # height of lowest cloud base > 3 oktas
-        - dpt # dew point temperature
-        - prmsl # mean sea level pressure
-        - h # geometrical? (maybe geopotential?) height
-      image_size_pixels_height: 24
-      image_size_pixels_width: 24
-      dropout_timedeltas_minutes: [-360]
-      dropout_fraction: 1.0 # Fraction of samples with dropout
-      max_staleness_minutes: null
-      normalisation_constants:
-        t:
-          mean: 283.64913206
-          std: 4.38818501
-        dswrf:
-          mean: 111.28265039
-          std: 190.47216887
-        dlwrf:
-          mean: 325.03130139
-          std: 39.45988077
-        hcc:
-          mean: 29.11949682
-          std: 38.07184418
-        mcc:
-          mean: 40.88984494
-          std: 41.91144559
-        lcc:
-          mean: 50.08362643
-          std: 39.33210726
-        sde:
-          mean: 0.00289545
-          std: 0.1029753
-        r:
-          mean: 81.79229501
-          std: 11.45012499
-        vis:
-          mean: 32262.03285118
-          std: 21578.97975625
-        si10:
-          mean: 6.88348448
-          std: 3.94718813
-        wdir10:
-          mean: 199.41891636
-          std: 94.08407495
-        prate:
-          mean: 3.45793433e-05
-          std: 0.00021497
-        hcct:
-          mean: -18345.97478167
-          std: 18382.63958991
-        cdcb:
-          mean: 1412.26599062
-          std: 2126.99350113
-        dpt:
-          mean: 280.54379901
-          std: 4.57250482
-        prmsl:
-          mean: 101321.61574029
-          std: 1252.71790539
-        h:
-          mean: 2096.51991356
-          std: 1075.77812282
-
-  satellite:
-    # Path to Satellite data (non-HRV) in zarr format
-    # e.g. gs://solar-pv-nowcasting-data/satellite/EUMETSAT/SEVIRI_RSS/v4/2020_nonhrv.zarr
-    zarr_path: PLACEHOLDER.zarr
-    interval_start_minutes: -30
+generation:
+  # Path to generation data in zarr format, with variables generation_mw and capacity_mwp
+  zarr_path: PLACEHOLDER.zarr
+  time_resolution_minutes: 30
+  # The history fed to the model
+  input:
+    reject_nan: False
+    fill_value: -1
+    interval_start_minutes: -120
     interval_end_minutes: 0
-    time_resolution_minutes: 5
-    channels:
-      - IR_016 # Surface, cloud phase
-      - IR_039 # Surface, clouds, wind fields
-      - IR_087 # Surface, clouds, atmospheric instability
-      - IR_097 # Ozone
-      - IR_108 # Surface, clouds, wind fields, atmospheric instability
-      - IR_120 # Surface, clouds, atmospheric instability
-      - IR_134 # Cirrus cloud height, atmospheric instability
-      - VIS006 # Surface, clouds, wind fields
-      - VIS008 # Surface, clouds, wind fields
-      - WV_062 # Water vapor, high level clouds, upper air analysis
-      - WV_073 # Water vapor, atmospheric instability, upper-level dynamics
-    image_size_pixels_height: 24
-    image_size_pixels_width: 24
-    dropout_timedeltas_minutes: []
-    dropout_fraction: 0 # Fraction of samples with dropout
-    normalisation_constants:
-      IR_016:
-        mean: 0.17594202
-        std: 0.21462157
-      IR_039:
-        mean: 0.86167645
-        std: 0.04618041
-      IR_087:
-        mean: 0.7719318
-        std: 0.06687243
-      IR_097:
-        mean: 0.8014212
-        std: 0.0468558
-      IR_108:
-        mean: 0.71254843
-        std: 0.17482725
-      IR_120:
-        mean: 0.89058584
-        std: 0.06115861
-      IR_134:
-        mean: 0.944365
-        std: 0.04492306
-      VIS006:
-        mean: 0.09633306
-        std: 0.12184761
-      VIS008:
-        mean: 0.11426069
-        std: 0.13090034
-      WV_062:
-        mean: 0.7359355
-        std: 0.16111417
-      WV_073:
-        mean: 0.62479186
-        std: 0.12924142
-
-  solar_position:
-    interval_start_minutes: -60
+  # The values to forecast. Specified for intraday currently
+  target:
+    interval_start_minutes: 30
     interval_end_minutes: 480
-    time_resolution_minutes: 30
 
-  # Note that each "cyclic" embedding adds 2 elements to the output vector to embed a period whilst 
-  # "linear" adds only 1 element. This needs to be matched to the model `t0_embedding_dim` param. 
-  # e.g. these embedding would require t0_embedding_dim = 3 (1 + 2).
-  t0_embedding:
-    embeddings: [["1h", "linear"], ["24h", "cyclic"]]
+solar_position:
+  interval_start_minutes: -120
+  interval_end_minutes: 480
+  time_resolution_minutes: 30
+
+datetime_encoding:
+  interval_start_minutes: -120
+  interval_end_minutes: 480
+  time_resolution_minutes: 30
+
+# Note that each "cyclic" embedding adds 2 elements to the output vector to embed a period whilst
+# "linear" adds only 1 element. This needs to be matched to the model `t0_embedding_dim` param.
+# e.g. these embeddings would require t0_embedding_dim = 5 (2 + 2 + 1).
+t0_embedding:
+  embeddings:
+    - [1y, cyclic]
+    - [24h, cyclic]
+    - [1h, linear]
+
+nwp:
+
+  ukv:
+    provider: ukv
+    # Path to UKV NWP data in zarr format
+    # n.b. It is not necessary to use multiple or any NWP data. These entries can be removed
+    zarr_path: PLACEHOLDER.zarr
+    reject_nan: False
+    fill_value: -1
+    interval_start_minutes: -120
+    interval_end_minutes: 480
+    time_resolution_minutes: 60
+    image_height_pixels: 24
+    image_width_pixels: 24
+    # Use the latest forecast initialised at least this many minutes before t0
+    delay_minute_probabilities:
+      180: 1.0
+    staleness_limit_minutes: null
+    channels:
+      - name: temperature_sl # 2-metre temperature
+        mean: 283.64913206
+        std: 4.38818501
+      - name: downward_shortwave_radiation_flux_gl # downwards short-wave radiation flux
+        mean: 111.28265039
+        std: 190.47216887
+      - name: downward_longwave_radiation_flux_gl # downwards long-wave radiation flux
+        mean: 325.03130139
+        std: 39.45988077
+      - name: relative_humidity_sl # relative humidty
+        mean: 81.79229501
+        std: 11.45012499
+      - name: visibility_sl # visibility
+        mean: 32262.03285118
+        std: 21578.97975625
+      - name: wind_speed_10m # 10-metre wind speed
+        mean: 6.88348448
+        std: 3.94718813
+
+  ecmwf:
+    provider: ecmwf
+    # Path to ECMWF NWP data in zarr format
+    zarr_path: PLACEHOLDER.zarr
+    reject_nan: False
+    fill_value: -1
+    interval_start_minutes: -120
+    interval_end_minutes: 480
+    time_resolution_minutes: 60
+    image_height_pixels: 12 # roughly equivalent to ukv 48
+    image_width_pixels: 12 # roughly equivalent to ukv 48
+    # Use the latest forecast initialised at least this many minutes before t0
+    delay_minute_probabilities:
+      360: 1.0
+    staleness_limit_minutes: null
+    # Accumulated channels are differenced, and their normalisation constants apply to the
+    # differenced values
+    channels:
+      - name: temperature_sl # 2-metre temperature
+        mean: 283.48333740234375
+        std: 3.692270040512085
+      - name: downward_shortwave_radiation_flux_gl # downwards short-wave radiation flux
+        mean: 420584.6875
+        std: 715366.3125
+        accumulated: true
+      - name: downward_longwave_radiation_flux_gl # downwards long-wave radiation flux
+        mean: 1136464.0
+        std: 131942.03125
+        accumulated: true
+      - name: direct_shortwave_radiation_flux_gl # direct solar radiation
+        mean: 665083.1
+        std: 980088.5
+        accumulated: true
+      - name: downward_ultraviolet_radiation_flux_gl # downwards UV radiation at surface
+        mean: 61465.5
+        std: 92749.7
+        accumulated: true
+      - name: cloud_cover_high # high cloud cover
+        mean: 0.3961029052734375
+        std: 0.42244860529899597
+      - name: cloud_cover_medium # medium cloud cover
+        mean: 0.3288780450820923
+        std: 0.38039860129356384
+      - name: cloud_cover_low # low cloud cover
+        mean: 0.44901806116104126
+        std: 0.3791404366493225
+      - name: cloud_cover_total # total cloud cover
+        mean: 0.7049227356910706
+        std: 0.37487083673477173
+      - name: wind_u_component_10m # 10-metre U component of wind speed
+        mean: 1.7677178382873535
+        std: 5.531515598297119
+      - name: wind_v_component_10m # 10-metre V component of wind speed
+        mean: 0.985887885093689
+        std: 5.411230564117432
+
+satellite:
+  # Path to Satellite data (non-HRV) in zarr format. A list of paths can also be given
+  zarr_path: PLACEHOLDER.zarr
+  reject_nan: False
+  fill_value: -1
+  # Minutes before t0 mapped to the probability that satellite data after that time is dropped
+  dropout_minute_probabilities:
+    0: 0.8
+    5: 0.2
+  interval_start_minutes: -30
+  interval_end_minutes: 0
+  time_resolution_minutes: 5
+  image_height_pixels: 24
+  image_width_pixels: 24
+  channels:
+    - name: IR_016
+      mean: 7.4
+      std: 10.5
+      clip_min: 0
+      clip_max: 100
+    - name: IR_039
+      mean: 267.5
+      std: 14.9
+      clip_min: 200
+      clip_max: 330
+    - name: IR_087
+      mean: 261.3
+      std: 15.8
+      clip_min: 190
+      clip_max: 310
+    - name: IR_097
+      mean: 239.4
+      std: 8.8
+      clip_min: 190
+      clip_max: 280
+    - name: IR_108
+      mean: 263.5
+      std: 16.0
+      clip_min: 190
+      clip_max: 320
+    - name: IR_120
+      mean: 262.4
+      std: 16.1
+      clip_min: 190
+      clip_max: 310
+    - name: IR_134
+      mean: 246.1
+      std: 10.2
+      clip_min: 190
+      clip_max: 280
+    - name: VIS006
+      mean: 8.0
+      std: 11.4
+      clip_min: 0
+      clip_max: 100
+    - name: VIS008
+      mean: 9.3
+      std: 13.0
+      clip_min: 0
+      clip_max: 100
+    - name: WV_062
+      mean: 229.5
+      std: 4.8
+      clip_min: 190
+      clip_max: 270
+    - name: WV_073
+      mean: 243.9
+      std: 8.1
+      clip_min: 190
+      clip_max: 270

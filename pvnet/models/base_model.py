@@ -32,17 +32,17 @@ def fill_config_paths_with_placeholder(config: dict, placeholder: str = "PLACEHO
         config: The data config
         placeholder: String placeholder for data sources
     """
-    input_config = config["input_data"]
-
     for source in ["generation", "satellite"]:
         # If source present but path not empty
-        if (source in input_config) and (input_config[source]["zarr_path"] != ""):
-            input_config[source]["zarr_path"] = f"{placeholder}.zarr"
+        if (config.get(source) is not None) and (config[source]["zarr_path"] != ""):
+            config[source]["zarr_path"] = f"{placeholder}.zarr"
 
-    if "nwp" in input_config:
-        for source in input_config["nwp"]:
-            if input_config["nwp"][source]["zarr_path"] != "":
-                input_config["nwp"][source]["zarr_path"] = f"{placeholder}.zarr"
+    if config.get("nwp") is not None:
+        for source in config["nwp"]:
+            if config["nwp"][source]["zarr_path"] != "":
+                config["nwp"][source]["zarr_path"] = f"{placeholder}.zarr"
+
+    config["sampling_grid"]["locations_csv_path"] = f"{placeholder}.csv"
 
     return config
 
@@ -54,23 +54,21 @@ def minimize_config_for_model(config: dict, model: "BaseModel") -> dict:
         config: The data config
         model: The PVNet model object
     """
-    input_config = config["input_data"]
-
-    if "nwp" in input_config:
+    if config.get("nwp") is not None:
         if not model.include_nwp:
-            del input_config["nwp"]
+            del config["nwp"]
         else:
-            for nwp_source in list(input_config["nwp"].keys()):
-                nwp_config = input_config["nwp"][nwp_source]
+            for nwp_source in list(config["nwp"].keys()):
+                nwp_config = config["nwp"][nwp_source]
 
                 if nwp_source not in model.nwp_encoders_dict:
                     # If not used, delete this source from the config
-                    del input_config["nwp"][nwp_source]
+                    del config["nwp"][nwp_source]
                 else:
                     # Replace the image size
                     nwp_pixel_size = model.nwp_encoders_dict[nwp_source].image_size_pixels
-                    nwp_config["image_size_pixels_height"] = nwp_pixel_size
-                    nwp_config["image_size_pixels_width"] = nwp_pixel_size
+                    nwp_config["image_height_pixels"] = nwp_pixel_size
+                    nwp_config["image_width_pixels"] = nwp_pixel_size
 
                     # Replace the interval_end_minutes minutes
                     nwp_config["interval_end_minutes"] = (
@@ -79,16 +77,16 @@ def minimize_config_for_model(config: dict, model: "BaseModel") -> dict:
                         * nwp_config["time_resolution_minutes"]
                     )
 
-    if "satellite" in input_config:
+    if config.get("satellite") is not None:
         if not model.include_sat:
-            del input_config["satellite"]
+            del config["satellite"]
         else:
-            sat_config = input_config["satellite"]
+            sat_config = config["satellite"]
 
             # Replace the image size
             sat_pixel_size = model.sat_encoder.image_size_pixels
-            sat_config["image_size_pixels_height"] = sat_pixel_size
-            sat_config["image_size_pixels_width"] = sat_pixel_size
+            sat_config["image_height_pixels"] = sat_pixel_size
+            sat_config["image_width_pixels"] = sat_pixel_size
 
             # Replace the interval_end_minutes minutes
             sat_config["interval_end_minutes"] = (
@@ -96,15 +94,13 @@ def minimize_config_for_model(config: dict, model: "BaseModel") -> dict:
                 + (model.sat_encoder.sequence_length - 1) * sat_config["time_resolution_minutes"]
             )
 
-    if "generation" in input_config:
-        generation_config = input_config["generation"]
-
+    if config.get("generation") is not None and config["generation"].get("target") is not None:
         # Replace the forecast minutes
-        generation_config["interval_end_minutes"] = model.forecast_minutes
+        config["generation"]["target"]["interval_end_minutes"] = model.forecast_minutes
 
-    if "solar_position" in input_config:
-        solar_config = input_config["solar_position"]
-        solar_config["interval_end_minutes"] = model.forecast_minutes
+    for feature in ["solar_position", "datetime_encoding"]:
+        if config.get(feature) is not None:
+            config[feature]["interval_end_minutes"] = model.forecast_minutes
 
     return config
 

@@ -12,7 +12,7 @@ model:
     ukv:
       _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
       _partial_: True
-      in_channels: 2
+      in_channels: 6
       out_features: 256
       number_of_conv3d_layers: 6
       conv3d_channels: 32
@@ -20,7 +20,7 @@ model:
     ecmwf:
       _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
       _partial_: True
-      in_channels: 12
+      in_channels: 11
       out_features: 256
       number_of_conv3d_layers: 4
       conv3d_channels: 32
@@ -56,13 +56,14 @@ model:
   embedding_dim: 16
   include_sun: True
   include_generation_history: False
-  t0_embedding_dim: 3
+  t0_embedding_dim: 5
 
   # The mapping between the location IDs and their embedding indices
   location_id_mapping:
-    1: 1
-    5: 2
-    110: 3
+    "location_1": 1
+    "site_b_isla_sorna": 2
+    "area_51": 3
+    "room_a113": 4
   # ...
 
   #--------------------------------------------
