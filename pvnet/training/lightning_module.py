@@ -9,9 +9,8 @@ import torch.nn.functional as F
 import wandb
 import xarray as xr
 from ocf_data_sampler.datasets import TensorBatch
-from ocf_data_sampler.torch_datasets.utils.torch_batch_utils import copy_batch_to_device
+from torch.utils.data import default_collate
 
-from pvnet.datamodule import collate_fn
 from pvnet.models.base_model import BaseModel
 from pvnet.optimizers import AbstractOptimizer
 from pvnet.training.plots import plot_sample_forecasts, wandb_line_plot
@@ -43,15 +42,6 @@ class PVNetLightningModule(pl.LightningModule):
         # Model must have lr to allow tuning
         # This setting is only used when lr is tuned with callback
         self.lr = None
-
-    def transfer_batch_to_device(
-        self,
-        batch: TensorBatch,
-        device: torch.device,
-        dataloader_idx: int,
-    ) -> dict:
-        """Method to move custom batches to a given device"""
-        return copy_batch_to_device(batch, device)
 
     def _calculate_quantile_loss(self, y_quantiles: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
         """Calculate quantile loss.
@@ -207,7 +197,7 @@ class PVNetLightningModule(pl.LightningModule):
             if len(idxs) == 0:
                 continue
 
-            batch = collate_fn([val_dataset[i] for i in idxs])
+            batch = default_collate([val_dataset[i] for i in idxs])
             batch = self.transfer_batch_to_device(batch, self.device, dataloader_idx=0)
 
             # Batch validation check only during sanity check phase - use first batch

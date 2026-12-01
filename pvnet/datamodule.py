@@ -4,16 +4,8 @@ import os
 
 import numpy as np
 from lightning.pytorch import LightningDataModule
-from ocf_data_sampler.numpy_sample.collate import stack_np_samples_into_batch
-from ocf_data_sampler.numpy_sample.common_types import NumpySample, TensorBatch
-from ocf_data_sampler.torch_datasets.pvnet_dataset import PVNetDataset
-from ocf_data_sampler.torch_datasets.utils.torch_batch_utils import batch_to_tensor
+from ocf_data_sampler.datasets import PVNetDataset
 from torch.utils.data import DataLoader, Subset
-
-
-def collate_fn(samples: list[NumpySample]) -> TensorBatch:
-    """Convert a list of NumpySample samples to a tensor batch"""
-    return batch_to_tensor(stack_np_samples_into_batch(samples))
 
 
 class PVNetDataModule(LightningDataModule):
@@ -48,7 +40,8 @@ class PVNetDataModule(LightningDataModule):
                 instances alive.
             pin_memory: If True, the data loader will copy Tensors into device/CUDA pinned memory
                 before returning them.
-            seed: Random seed used in shuffling datasets.
+            seed: Random seed used to shuffle the val dataset and to fix its dropout and NWP
+                delays.
             dataset_pickle_dir: Directory in which the val and train set will be presaved as
                 pickle objects. Setting this speeds up instantiation of multiple workers a lot.
         """
@@ -64,13 +57,12 @@ class PVNetDataModule(LightningDataModule):
             "batch_size": batch_size,
             "batch_sampler": None,
             "num_workers": num_workers,
-            "collate_fn": collate_fn,
             "pin_memory": pin_memory,
             "timeout": 0,
             "worker_init_fn": None,
             "prefetch_factor": prefetch_factor,
             "persistent_workers": persistent_workers,
-            "multiprocessing_context": "spawn" if num_workers > 0 else None,
+            "multiprocessing_context": "forkserver" if num_workers > 0 else None,
         }
 
     def setup(self, stage: str | None = None):
@@ -83,7 +75,7 @@ class PVNetDataModule(LightningDataModule):
             self.train_dataset = self._get_dataset(self.train_periods)
 
             # Prepare and pre-shuffle the val dataset and set seed for reproducibility
-            val_dataset = self._get_dataset(self.val_periods)
+            val_dataset = self._get_dataset(self.val_periods, seed=self.seed)
 
             shuffled_indices = np.random.default_rng(seed=self.seed).permutation(len(val_dataset))
             self.val_dataset = Subset(val_dataset, shuffled_indices)
@@ -105,7 +97,7 @@ class PVNetDataModule(LightningDataModule):
                         )
 
                 self.train_dataset.presave_pickle(train_dataset_path)
-                self.train_dataset.presave_pickle(val_dataset_path)
+                val_dataset.presave_pickle(val_dataset_path)
 
     def teardown(self, stage: str | None = None) -> None:
         """Clean up the pickled datasets"""
@@ -115,8 +107,12 @@ class PVNetDataModule(LightningDataModule):
                 if os.path.exists(filepath):
                     os.remove(filepath)
 
-    def _get_dataset(self, time_periods: list[tuple[str | None, str | None]]) -> PVNetDataset:
-        return PVNetDataset(self.configuration, time_periods=time_periods)
+    def _get_dataset(
+        self,
+        time_periods: list[tuple[str | None, str | None]],
+        seed: int | None = None,
+    ) -> PVNetDataset:
+        return PVNetDataset(self.configuration, time_periods=time_periods, seed=seed)
 
     def train_dataloader(self) -> DataLoader:
         """Construct train dataloader"""
