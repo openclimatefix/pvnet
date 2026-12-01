@@ -42,19 +42,6 @@ model:
   add_image_embedding_channel: False
 
   #--------------------------------------------
-  # PV encoder settings
-  #--------------------------------------------
-
-  pv_encoder:
-    _target_: pvnet.models.late_fusion.site_encoders.encoders.SingleAttentionNetwork
-    _partial_: True
-    num_sites: 349
-    out_features: 40
-    num_heads: 4
-    kdim: 40
-    id_embed_dim: 20
-
-  #--------------------------------------------
   # Tabular network settings
   #--------------------------------------------
 
@@ -90,7 +77,6 @@ model:
 
   # These must also be set even if identical to forecast_minutes and  history_minutes
   sat_history_minutes: 90
-  pv_history_minutes: 180
 
   # These must be set for each NWP encoder
   nwp_history_minutes:

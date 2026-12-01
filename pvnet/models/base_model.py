@@ -44,11 +44,6 @@ def fill_config_paths_with_placeholder(config: dict, placeholder: str = "PLACEHO
             if input_config["nwp"][source]["zarr_path"] != "":
                 input_config["nwp"][source]["zarr_path"] = f"{placeholder}.zarr"
 
-    if "pv" in input_config:
-        for d in input_config["pv"]["pv_files_groups"]:
-            d["pv_filename"] = f"{placeholder}.netcdf"
-            d["pv_metadata_filename"] = f"{placeholder}.csv"
-
     return config
 
 
@@ -100,9 +95,6 @@ def minimize_config_for_model(config: dict, model: "BaseModel") -> dict:
                 sat_config["interval_start_minutes"]
                 + (model.sat_encoder.sequence_length - 1) * sat_config["time_resolution_minutes"]
             )
-
-    if ("pv" in input_config) and (not model.include_pv):
-            del input_config["pv"]
 
     if "generation" in input_config:
         generation_config = input_config["generation"]

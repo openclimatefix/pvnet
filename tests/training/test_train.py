@@ -85,7 +85,6 @@ def build_lit_late_fusion_cfg(
             "sat_encoder": None,
             "nwp_encoders_dict": None,
             "add_image_embedding_channel": False,
-            "pv_encoder": None,
             "output_network": {
                 "_target_": "pvnet.models.late_fusion.linear_networks.networks.ResFCNet",
                 "_partial_": True,

@@ -13,7 +13,6 @@ from pvnet.models.base_model import BaseModel
 from pvnet.models.late_fusion.basic_blocks import ImageEmbedding
 from pvnet.models.late_fusion.encoders.basic_blocks import AbstractNWPSatelliteEncoder
 from pvnet.models.late_fusion.linear_networks.basic_blocks import AbstractLinearNetwork
-from pvnet.models.late_fusion.site_encoders.basic_blocks import AbstractSitesEncoder
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +25,7 @@ class LateFusionModel(BaseModel):
     - Satellite data, if included, is put through an encoder which transforms it from 4D, with time,
         channel, height, and width dimensions to become a 1D feature vector.
     - NWP, if included, is put through a similar encoder.
-    - PV site-level data, if included, is put through an encoder which transforms it from 2D, with
-        time and system-ID dimensions, to become a 1D feature vector.
-    - The satellite features*, NWP features*, PV site-level features*, location ID embedding*, and
+    - The satellite features*, NWP features*, location ID embedding*, and
         sun paramters* are concatenated into a 1D feature vector and passed through another neural
         network to combine them and produce a forecast.
 
@@ -41,7 +38,6 @@ class LateFusionModel(BaseModel):
         output_quantiles: list[float] | None = None,
         nwp_encoders_dict: dict[str, AbstractNWPSatelliteEncoder] | None = None,
         sat_encoder: AbstractNWPSatelliteEncoder | None = None,
-        pv_encoder: AbstractSitesEncoder | None = None,
         add_image_embedding_channel: bool = False,
         include_generation_history: bool = False,
         include_sun: bool = True,
@@ -55,10 +51,8 @@ class LateFusionModel(BaseModel):
         min_sat_delay_minutes: int = 30,
         nwp_forecast_minutes: DictConfig | None = None,
         nwp_history_minutes: DictConfig | None = None,
-        pv_history_minutes: int | None = None,
         interval_minutes: int = 30,
         nwp_interval_minutes: DictConfig | None = None,
-        pv_interval_minutes: int = 5,
         sat_interval_minutes: int = 5,
     ):
         """Neural network which combines information from different sources.
@@ -79,8 +73,6 @@ class LateFusionModel(BaseModel):
                 encode the NWP data from 4D into a 1D feature vector from different sources.
             sat_encoder: A partially instantiated pytorch Module class used to encode the satellite
                 data from 4D into a 1D feature vector.
-            pv_encoder: A partially instantiated pytorch Module class used to encode the site-level
-                PV data from 2D into a 1D feature vector.
             add_image_embedding_channel: Add a channel to the NWP and satellite data with the
                 embedding of the location ID.
             include_generation_history: Include generation yield data.
@@ -101,12 +93,9 @@ class LateFusionModel(BaseModel):
                 `forecast_minutes` if not provided.
             nwp_history_minutes: Period of historical NWP forecast used as input. Defaults to
                 `history_minutes` if not provided.
-            pv_history_minutes: Length of recent site-level PV data used as
-                input. Defaults to `history_minutes` if not provided.
             interval_minutes: The interval between each sample of the target data
             nwp_interval_minutes: Dictionary of the intervals between each sample of the NWP
                 data for each source
-            pv_interval_minutes: The interval between each sample of the PV data
             sat_interval_minutes: The interval between each sample of the satellite data
         """
         super().__init__(
@@ -119,7 +108,6 @@ class LateFusionModel(BaseModel):
         self.include_generation_history = include_generation_history
         self.include_sat = sat_encoder is not None
         self.include_nwp = nwp_encoders_dict is not None and len(nwp_encoders_dict) != 0
-        self.include_pv = pv_encoder is not None
         self.include_sun = include_sun
         self.include_time = include_time
         self.t0_embedding_dim = t0_embedding_dim
@@ -215,17 +203,6 @@ class LateFusionModel(BaseModel):
                 # Update num features
                 fusion_input_features += self.nwp_encoders_dict[nwp_source].out_features
 
-        if self.include_pv:
-            assert pv_history_minutes is not None, "pv_history_minutes is not present in config"
-
-            self.pv_encoder = pv_encoder(
-                sequence_length=pv_history_minutes // pv_interval_minutes + 1,
-                key_to_use="generation",
-            )
-
-            # Update num features
-            fusion_input_features += self.pv_encoder.out_features
-
         if self.use_id_embedding:
             self.embed = nn.Embedding(num_embeddings=num_embeddings, embedding_dim=embedding_dim)
 
@@ -305,12 +282,6 @@ class LateFusionModel(BaseModel):
             generation_history = x["generation"][:, : self.history_len + 1].float()
             generation_history = generation_history.reshape(generation_history.shape[0], -1)
             modes["generation"] = generation_history
-
-        # Add location-level yield history through PV encoder
-        if self.include_pv:
-            x_tmp = x.copy()
-            x_tmp["generation"] = x_tmp["generation"][:, : self.history_len + 1]
-            modes["generation"] = self.pv_encoder(x_tmp)
 
         # ********************** Embedding of location ID ********************
         if self.use_id_embedding:

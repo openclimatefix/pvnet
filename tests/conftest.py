@@ -234,16 +234,6 @@ def encoder_model_kwargs() -> dict:
 
 
 @pytest.fixture()
-def site_encoder_model_kwargs() -> dict:
-    """Used to test site encoder model on PV data with data sampler"""
-    return dict(
-        sequence_length=60 // 15 + 1,
-        num_sites=1,
-        out_features=128,
-        key_to_use="generation",
-    )
-
-@pytest.fixture()
 def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
     return dict(
         sat_encoder=dict(
@@ -316,7 +306,6 @@ def raw_late_fusion_model_kwargs_generation_history(model_minutes_kwargs) -> dic
         sat_encoder=None,
         nwp_encoders_dict=None,
         add_image_embedding_channel=False,
-        pv_encoder=None,
         output_network=dict(
             _target_="pvnet.models.late_fusion.linear_networks.networks.ResFCNet",
             _partial_=True,
