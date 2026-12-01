@@ -12,8 +12,6 @@ defaults:
   - hparams_search: null
   - hydra: default.yaml
 
-renewable: "pv_uk"
-
 # enable color logging
 #  - override hydra/hydra_logging: colorlog
 #  - override hydra/job_logging: colorlog

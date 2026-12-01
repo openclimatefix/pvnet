@@ -4,7 +4,6 @@ from collections import OrderedDict
 
 import torch
 from ocf_data_sampler.datasets import TensorBatch
-from omegaconf import DictConfig
 from torch import nn
 
 from pvnet.models.base_model import BaseModel
@@ -43,13 +42,7 @@ class LateFusionModel(BaseModel):
         embedding_dim: int = 16,
         forecast_minutes: int = 30,
         history_minutes: int = 60,
-        sat_history_minutes: int | None = None,
-        min_sat_delay_minutes: int = 30,
-        nwp_forecast_minutes: DictConfig | None = None,
-        nwp_history_minutes: DictConfig | None = None,
         interval_minutes: int = 30,
-        nwp_interval_minutes: DictConfig | None = None,
-        sat_interval_minutes: int = 5,
     ):
         """Neural network which combines information from different sources.
 
@@ -81,18 +74,7 @@ class LateFusionModel(BaseModel):
             embedding_dim: Number of embedding dimensions to use for location ID.
             forecast_minutes: The amount of minutes that should be forecasted.
             history_minutes: The default amount of historical minutes that are used.
-            sat_history_minutes: Length of recent observations used for satellite inputs. Defaults
-                to `history_minutes` if not provided.
-            min_sat_delay_minutes: Minimum delay with respect to t0 of the latest available
-                satellite image.
-            nwp_forecast_minutes: Period of future NWP forecast data used as input. Defaults to
-                `forecast_minutes` if not provided.
-            nwp_history_minutes: Period of historical NWP forecast used as input. Defaults to
-                `history_minutes` if not provided.
             interval_minutes: The interval between each sample of the target data
-            nwp_interval_minutes: Dictionary of the intervals between each sample of the NWP
-                data for each source
-            sat_interval_minutes: The interval between each sample of the satellite data
         """
         super().__init__(
             history_minutes=history_minutes,
@@ -111,7 +93,6 @@ class LateFusionModel(BaseModel):
         self.embedding_dim = embedding_dim
         self.add_image_embedding_channel = add_image_embedding_channel
         self.interval_minutes = interval_minutes
-        self.min_sat_delay_minutes = min_sat_delay_minutes
 
         self.use_id_embedding = self.embedding_dim is not None
 
@@ -129,56 +110,26 @@ class LateFusionModel(BaseModel):
         fusion_input_features = 0
 
         if self.include_sat:
-            # Param checks
-            assert sat_history_minutes is not None, "sat_history_minutes is not present in config"
-
-            self.sat_sequence_len = (
-                sat_history_minutes - min_sat_delay_minutes
-            ) // sat_interval_minutes + 1
-
             self.sat_encoder = sat_encoder(
-                sequence_length=self.sat_sequence_len,
                 in_channels=sat_encoder.keywords["in_channels"] + add_image_embedding_channel,
             )
             if add_image_embedding_channel:
                 self.sat_embed = ImageEmbedding(
-                    num_embeddings, self.sat_sequence_len, self.sat_encoder.image_size_pixels
+                    num_embeddings,
+                    self.sat_encoder.sequence_length,
+                    self.sat_encoder.image_size_pixels,
                 )
 
             # Update num features
             fusion_input_features += self.sat_encoder.out_features
 
         if self.include_nwp:
-            # Param checks
-            assert nwp_forecast_minutes is not None, "nwp_forecast_minutes is not present in config"
-            assert nwp_history_minutes is not None, "nwp_history_minutes is not present in config"
-
-            # For each NWP encoder the forecast and history minutes must be set
-            assert set(nwp_encoders_dict.keys()) == set(nwp_forecast_minutes.keys()), (
-                f"nwp encoder keys {set(nwp_encoders_dict.keys())} do not match "
-                f"nwp_forecast_minutes keys {set(nwp_forecast_minutes.keys())}"
-            )
-            assert set(nwp_encoders_dict.keys()) == set(nwp_history_minutes.keys()), (
-                f"nwp encoder keys {set(nwp_encoders_dict.keys())} do not match "
-                f"nwp_history_minutes keys {set(nwp_history_minutes.keys())}"
-            )
-
-            if nwp_interval_minutes is None:
-                nwp_interval_minutes = dict.fromkeys(nwp_encoders_dict.keys(), 60)
-
             self.nwp_encoders_dict = torch.nn.ModuleDict()
             if add_image_embedding_channel:
                 self.nwp_embed_dict = torch.nn.ModuleDict()
 
             for nwp_source in nwp_encoders_dict:
-                nwp_sequence_len = (
-                    nwp_history_minutes[nwp_source] // nwp_interval_minutes[nwp_source]
-                    + nwp_forecast_minutes[nwp_source] // nwp_interval_minutes[nwp_source]
-                    + 1
-                )
-
                 self.nwp_encoders_dict[nwp_source] = nwp_encoders_dict[nwp_source](
-                    sequence_length=nwp_sequence_len,
                     in_channels=(
                         nwp_encoders_dict[nwp_source].keywords["in_channels"]
                         + add_image_embedding_channel
@@ -187,7 +138,7 @@ class LateFusionModel(BaseModel):
                 if add_image_embedding_channel:
                     self.nwp_embed_dict[nwp_source] = ImageEmbedding(
                         num_embeddings,
-                        nwp_sequence_len,
+                        self.nwp_encoders_dict[nwp_source].sequence_length,
                         self.nwp_encoders_dict[nwp_source].image_size_pixels,
                     )
 

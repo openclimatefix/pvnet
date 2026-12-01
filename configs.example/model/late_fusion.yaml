@@ -12,6 +12,8 @@ model:
     ukv:
       _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
       _partial_: True
+      # Number of time steps in the ukv window of the data config
+      sequence_length: 11
       in_channels: 6
       out_features: 256
       number_of_conv3d_layers: 6
@@ -20,6 +22,8 @@ model:
     ecmwf:
       _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
       _partial_: True
+      # Number of time steps in the ecmwf window of the data config
+      sequence_length: 11
       in_channels: 11
       out_features: 256
       number_of_conv3d_layers: 4
@@ -33,6 +37,8 @@ model:
   sat_encoder:
     _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
     _partial_: True
+    # Number of time steps in the satellite window of the data config
+    sequence_length: 7
     in_channels: 11
     out_features: 256
     number_of_conv3d_layers: 6
@@ -73,23 +79,6 @@ model:
   # Foreast and time settings
   forecast_minutes: 480
   history_minutes: 120
-
-  min_sat_delay_minutes: 60
-
-  # These must also be set even if identical to forecast_minutes and  history_minutes
-  sat_history_minutes: 90
-
-  # These must be set for each NWP encoder
-  nwp_history_minutes:
-    ukv: 120
-    ecmwf: 120
-  nwp_forecast_minutes:
-    ukv: 480
-    ecmwf: 480
-  # Optional; defaults to 60, so must be set for data with different time resolution
-  nwp_interval_minutes:
-    ukv: 60
-    ecmwf: 60
 
 # ----------------------------------------------
 # Optimizer

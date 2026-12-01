@@ -245,6 +245,7 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
         sat_encoder=dict(
             _target_="pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet",
             _partial_=True,
+            sequence_length=7,
             in_channels=11,
             out_features=128,
             number_of_conv3d_layers=6,
@@ -255,6 +256,7 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
             "ukv": dict(
                 _target_="pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet",
                 _partial_=True,
+                sequence_length=11,
                 in_channels=4,
                 out_features=128,
                 number_of_conv3d_layers=6,
@@ -264,6 +266,7 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
             "ecmwf": dict(
                 _target_="pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet",
                 _partial_=True,
+                sequence_length=11,
                 in_channels=3,
                 out_features=128,
                 number_of_conv3d_layers=2,
@@ -286,11 +289,6 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
         embedding_dim=16,
         include_sun=True,
         include_generation_history=True,
-        sat_history_minutes=30,
-        nwp_history_minutes={"ukv": 120, "ecmwf": 120},
-        nwp_forecast_minutes={"ukv": 480, "ecmwf": 480},
-        nwp_interval_minutes={"ukv": 60, "ecmwf": 60},
-        min_sat_delay_minutes=0,
         **model_minutes_kwargs,
     )
 
