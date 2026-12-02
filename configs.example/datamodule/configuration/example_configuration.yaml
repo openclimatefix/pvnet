@@ -29,8 +29,8 @@ datetime_encoding:
   time_resolution_minutes: 30
 
 # Note that each "cyclic" embedding adds 2 elements to the output vector to embed a period whilst
-# "linear" adds only 1 element. This needs to be matched to the model `t0_embedding_dim` param.
-# e.g. these embeddings would require t0_embedding_dim = 5 (2 + 2 + 1).
+# "linear" adds only 1 element. This needs to be matched to the model `t0_embedding_features` param.
+# e.g. these embeddings would require t0_embedding_features = 5 (2 + 2 + 1).
 t0_embedding:
   embeddings:
     - [1y, cyclic]

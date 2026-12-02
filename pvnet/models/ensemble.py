@@ -24,31 +24,23 @@ class Ensemble(BaseModel):
 
         # Surface check all the models are compatible
         output_quantiles = []
-        history_minutes = []
-        forecast_minutes = []
-        interval_minutes = []
+        output_sequence_length = []
 
         # Get some model properties from each model
         for model in model_list:
             output_quantiles.append(model.output_quantiles)
-            history_minutes.append(model.history_minutes)
-            forecast_minutes.append(model.forecast_minutes)
-            interval_minutes.append(model.interval_minutes)
+            output_sequence_length.append(model.output_sequence_length)
 
         # Check these properties are all the same
         for param_list in [
             output_quantiles,
-            history_minutes,
-            forecast_minutes,
-            interval_minutes,
+            output_sequence_length,
         ]:
             assert all(p == param_list[0] for p in param_list), param_list
 
         super().__init__(
-            history_minutes=history_minutes[0],
-            forecast_minutes=forecast_minutes[0],
+            output_sequence_length=output_sequence_length[0],
             output_quantiles=output_quantiles[0],
-            interval_minutes=interval_minutes[0],
         )
 
         self.model_list = nn.ModuleList(model_list)

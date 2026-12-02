@@ -70,12 +70,7 @@ def ckpt_cfg(wandb_save_dir: str) -> dict:
     }
 
 
-def build_lit_late_fusion_cfg(
-    interval_minutes: int,
-    include_time: bool,
-    forecast_minutes: int = 480,
-    history_minutes: int = 60,
-) -> dict:
+def build_lit_late_fusion_cfg() -> dict:
     """Build config for PVNetLightningModule + minimal LateFusionModel."""
     return {
         "_target_": "pvnet.training.lightning_module.PVNetLightningModule",
@@ -83,10 +78,10 @@ def build_lit_late_fusion_cfg(
             "_target_": "pvnet.models.LateFusionModel",
             "output_quantiles": [0.1, 0.5, 0.9],
             "sat_encoder": None,
-            "nwp_encoders_dict": None,
-            "add_image_embedding_channel": False,
+            "nwp_encoders": None,
+            "add_location_channel": False,
             "output_network": {
-                "_target_": "pvnet.models.late_fusion.linear_networks.networks.ResFCNet",
+                "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
                 "_partial_": True,
                 "fc_hidden_features": 128,
                 "n_res_blocks": 6,
@@ -94,13 +89,13 @@ def build_lit_late_fusion_cfg(
                 "dropout_frac": 0.0,
             },
             "location_id_mapping": None,
-            "embedding_dim": None,
-            "include_sun": False,
-            "include_time": include_time,
-            "include_generation_history": True,
-            "forecast_minutes": forecast_minutes,
-            "history_minutes": history_minutes,
-            "interval_minutes": interval_minutes,
+            "location_embedding_dim": None,
+            "generation_encoder": {
+                "_target_": "pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
+                "_partial_": True,
+                "sequence_length": 3,
+            },
+            "output_sequence_length": 16,
         },
         "optimizer": {
             "_target_": "pvnet.optimizers.Adam",
@@ -128,10 +123,7 @@ def test_train_pvnet(
             "num_workers": 0,
             "prefetch_factor": None,
         },
-        "model": build_lit_late_fusion_cfg(
-            interval_minutes=30,
-            include_time=False,
-        ),
+        "model": build_lit_late_fusion_cfg(),
         "logger": logger_cfg,
         "callbacks": ckpt_cfg,
         "trainer": trainer_cfg_cpu,
@@ -182,10 +174,7 @@ def test_checkpoint_load(
                 "num_workers": 0,
                 "prefetch_factor": None,
             },
-            "model": build_lit_late_fusion_cfg(
-                interval_minutes=30,
-                include_time=False,
-            ),
+            "model": build_lit_late_fusion_cfg(),
             "logger": logger_cfg,
             "callbacks": ckpt_cfg,
             "trainer": trainer_cfg_cpu,

@@ -94,15 +94,15 @@ def validate_batch_against_config(
     logger.info("Performing batch shape validation against model config...")
 
     # NWP validation
-    if model.include_nwp:
+    if model.nwp_encoders is not None:
         if (nwp_dict := batch.get("nwp")) is None:
             raise ValueError("Model uses NWP data but 'nwp' missing from batch.")
 
-        for source, enc in model.nwp_encoders_dict.items():
+        for source, enc in model.nwp_encoders.items():
             if (nwp_tensor := nwp_dict.get(source)) is None:
                 raise ValueError(f"NWP source '{source}' missing from batch['nwp'].")
 
-            exp_ch = enc.in_channels - int(model.add_image_embedding_channel)
+            exp_ch = enc.in_channels - int(model.add_location_channel)
             _, actual_seq, actual_ch, h, w = nwp_tensor.shape
 
             if (actual_seq != enc.sequence_length or actual_ch != exp_ch or 
@@ -114,12 +114,12 @@ def validate_batch_against_config(
                 raise ValueError(msg)
 
     # Satellite validation
-    if model.include_sat:
+    if model.sat_encoder is not None:
         if (sat_data := batch.get("satellite")) is None:
             raise ValueError("Model uses sat data but 'satellite' missing from batch.")
 
         enc = model.sat_encoder
-        exp_ch = enc.in_channels - int(model.add_image_embedding_channel)
+        exp_ch = enc.in_channels - int(model.add_location_channel)
         _, actual_seq, actual_ch, h, w = sat_data.shape
 
         if actual_ch != exp_ch or h != enc.image_size_pixels or w != enc.image_size_pixels:
@@ -134,29 +134,43 @@ def validate_batch_against_config(
                 f"Sat sequence mismatch: exp {enc.sequence_length}, got {actual_seq}"
             )
 
-    if model.include_sun:
-        exp_len = model.history_len + model.forecast_len + 1
-
-        for key in ("solar_azimuth", "solar_elevation"):
-            if (sun := batch.get(key)) is None:
-                raise ValueError(f"Model uses solar data but '{key}' missing from batch.")
-
-            actual_seq = sun.shape[1]
-
-            if actual_seq != exp_len:
-                raise ValueError(f"Sun {key} mismatch: exp {exp_len}, got {actual_seq}")
-
-    for key, expected_len in (
-        ("generation_input", model.history_len + 1),
-        ("generation_target", model.forecast_len),
+    for enc, keys in (
+        (model.generation_encoder, ("generation_input",)),
+        (model.solar_encoder, ("solar_azimuth", "solar_elevation")),
+        (model.datetime_encoder, ("date_sin", "date_cos", "time_sin", "time_cos")),
     ):
-        if key in batch:
-            expected_shape = (batch[key].shape[0], expected_len)
-            actual_shape = tuple(batch[key].shape)
-            if actual_shape != expected_shape:
+        if enc is None:
+            continue
+
+        for key in keys:
+            if (data := batch.get(key)) is None:
+                raise ValueError(f"Model uses '{key}' but it is missing from batch.")
+
+            actual_seq = data.shape[1]
+
+            if actual_seq != enc.sequence_length:
                 raise ValueError(
-                    f"{key} shape mismatch: expected {expected_shape}, got {actual_shape}"
+                    f"{key} sequence mismatch: exp {enc.sequence_length}, got {actual_seq}"
                 )
+
+    if model.t0_embedding_features is not None:
+        if (t0_embedding := batch.get("t0_embedding")) is None:
+            raise ValueError("Model uses 't0_embedding' but it is missing from batch.")
+
+        if t0_embedding.shape[1] != model.t0_embedding_features:
+            raise ValueError(
+                f"t0_embedding features mismatch: exp {model.t0_embedding_features}, "
+                f"got {t0_embedding.shape[1]}"
+            )
+
+    key = "generation_target"
+    if key in batch:
+        expected_shape = (batch[key].shape[0], model.output_sequence_length)
+        actual_shape = tuple(batch[key].shape)
+        if actual_shape != expected_shape:
+            raise ValueError(
+                f"{key} shape mismatch: expected {expected_shape}, got {actual_shape}"
+            )
 
     logger.info("Batch shape validation successful.")
 

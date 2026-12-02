@@ -86,8 +86,8 @@ def test_validate_batch_longer_sequence(batch, late_fusion_model):
     """Test validation raises error when solar longer than required"""
 
     enc = late_fusion_model.sat_encoder
-    actual_ch = enc.in_channels - int(late_fusion_model.add_image_embedding_channel)
-    exp_len = late_fusion_model.history_len + late_fusion_model.forecast_len + 1
+    actual_ch = enc.in_channels - int(late_fusion_model.add_location_channel)
+    exp_len = late_fusion_model.solar_encoder.sequence_length
 
     longer_batch = {
         "satellite": torch.randn(
@@ -104,7 +104,7 @@ def test_validate_batch_longer_sequence(batch, late_fusion_model):
         "solar_elevation": torch.randn(1, exp_len + 1),
     }
 
-    with pytest.raises(ValueError, match=r"Sun .* mismatch"):
+    with pytest.raises(ValueError, match="solar_azimuth sequence mismatch"):
         validate_batch_against_config(batch=longer_batch, model=late_fusion_model)
 
 
@@ -112,9 +112,9 @@ def test_validate_batch_against_shorter_sequence(late_fusion_model):
     """Test validation raises error when sequence shorter than required"""
 
     # Configured for sat only as of the moment
-    late_fusion_model.include_nwp = False 
+    late_fusion_model.nwp_encoders = None
     enc = late_fusion_model.sat_encoder
-    actual_ch = enc.in_channels - int(late_fusion_model.add_image_embedding_channel)
+    actual_ch = enc.in_channels - int(late_fusion_model.add_location_channel)
     
     short_batch = {
         "satellite": torch.randn(

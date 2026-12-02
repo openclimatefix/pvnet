@@ -12,11 +12,15 @@ import torch
 import yaml
 from huggingface_hub import ModelCard, ModelCardData, snapshot_download
 from huggingface_hub.hf_api import HfApi
+from ocf_data_sampler.config import (
+    PVNetDataConfig,
+    load_yaml_configuration,
+    save_yaml_configuration,
+)
 from safetensors.torch import load_file, save_file
 
 from pvnet.utils import (
     DATA_CONFIG_NAME,
-    DATAMODULE_CONFIG_NAME,
     FULL_CONFIG_NAME,
     MODEL_CARD_NAME,
     MODEL_CONFIG_NAME,
@@ -25,82 +29,55 @@ from pvnet.utils import (
 
 logger = logging.getLogger(__name__)
 
-def fill_config_paths_with_placeholder(config: dict, placeholder: str = "PLACEHOLDER") -> dict:
+def fill_config_paths_with_placeholder(
+    config: PVNetDataConfig,
+    placeholder: str = "PLACEHOLDER",
+) -> PVNetDataConfig:
     """Modify the config in place to fill data paths with placeholder strings.
 
     Args:
         config: The data config
         placeholder: String placeholder for data sources
     """
-    for source in ["generation", "satellite"]:
-        # If source present but path not empty
-        if (config.get(source) is not None) and (config[source]["zarr_path"] != ""):
-            config[source]["zarr_path"] = f"{placeholder}.zarr"
+    for source_config in [config.generation, config.satellite]:
+        if source_config is not None:
+            source_config.zarr_path = f"{placeholder}.zarr"
 
-    if config.get("nwp") is not None:
-        for source in config["nwp"]:
-            if config["nwp"][source]["zarr_path"] != "":
-                config["nwp"][source]["zarr_path"] = f"{placeholder}.zarr"
+    if config.nwp is not None:
+        for nwp_config in config.nwp.values():
+            nwp_config.zarr_path = f"{placeholder}.zarr"
 
-    config["sampling_grid"]["locations_csv_path"] = f"{placeholder}.csv"
+    config.sampling_grid.locations_csv_path = f"{placeholder}.csv"
 
     return config
 
 
-def minimize_config_for_model(config: dict, model: "BaseModel") -> dict:
-    """Strip out parts of the data config which aren't used by the model
+def minimize_config_for_model(config: PVNetDataConfig, model: "BaseModel") -> PVNetDataConfig:
+    """Modify the config in place to strip out parts which aren't used by the model
 
     Args:
         config: The data config
         model: The PVNet model object
     """
-    if config.get("nwp") is not None:
-        if not model.include_nwp:
-            del config["nwp"]
-        else:
-            for nwp_source in list(config["nwp"].keys()):
-                nwp_config = config["nwp"][nwp_source]
+    if model.nwp_encoders is None:
+        config.nwp = None
+    elif config.nwp is not None:
+        config.nwp = {k: v for k, v in config.nwp.items() if k in model.nwp_encoders}
 
-                if nwp_source not in model.nwp_encoders_dict:
-                    # If not used, delete this source from the config
-                    del config["nwp"][nwp_source]
-                else:
-                    # Replace the image size
-                    nwp_pixel_size = model.nwp_encoders_dict[nwp_source].image_size_pixels
-                    nwp_config["image_height_pixels"] = nwp_pixel_size
-                    nwp_config["image_width_pixels"] = nwp_pixel_size
+    if model.sat_encoder is None:
+        config.satellite = None
 
-                    # Replace the interval_end_minutes minutes
-                    nwp_config["interval_end_minutes"] = (
-                        nwp_config["interval_start_minutes"]
-                        + (model.nwp_encoders_dict[nwp_source].sequence_length - 1)
-                        * nwp_config["time_resolution_minutes"]
-                    )
+    if model.generation_encoder is None and config.generation is not None:
+        config.generation.input = None
 
-    if config.get("satellite") is not None:
-        if not model.include_sat:
-            del config["satellite"]
-        else:
-            sat_config = config["satellite"]
+    if model.solar_encoder is None:
+        config.solar_position = None
 
-            # Replace the image size
-            sat_pixel_size = model.sat_encoder.image_size_pixels
-            sat_config["image_height_pixels"] = sat_pixel_size
-            sat_config["image_width_pixels"] = sat_pixel_size
+    if model.datetime_encoder is None:
+        config.datetime_encoding = None
 
-            # Replace the interval_end_minutes minutes
-            sat_config["interval_end_minutes"] = (
-                sat_config["interval_start_minutes"]
-                + (model.sat_encoder.sequence_length - 1) * sat_config["time_resolution_minutes"]
-            )
-
-    if config.get("generation") is not None and config["generation"].get("target") is not None:
-        # Replace the forecast minutes
-        config["generation"]["target"]["interval_end_minutes"] = model.forecast_minutes
-
-    for feature in ["solar_position", "datetime_encoding"]:
-        if config.get(feature) is not None:
-            config[feature]["interval_end_minutes"] = model.forecast_minutes
+    if model.t0_embedding_features is None:
+        config.t0_embedding = None
 
     return config
 
@@ -178,12 +155,11 @@ class HuggingfaceMixin:
         """Load Pytorch pretrained weights and return the loaded model."""
 
         if os.path.isdir(model_id):
-            print("Loading model from local directory")
+            logger.info("Loading model from local directory")
             model_file = f"{model_id}/{PYTORCH_WEIGHTS_NAME}"
             config_file = f"{model_id}/{MODEL_CONFIG_NAME}"
         else:
-            print("Loading model from huggingface repo")
-
+            logger.info("Loading model from huggingface repo")
             model_file, config_file = download_from_hf(
                 repo_id=model_id,
                 filename=[PYTORCH_WEIGHTS_NAME, MODEL_CONFIG_NAME],
@@ -215,10 +191,10 @@ class HuggingfaceMixin:
     ) -> str:
         """Load data config file."""
         if os.path.isdir(model_id):
-            print("Loading data config from local directory")
+            logger.info("Loading data config from local directory")
             data_config_file = os.path.join(model_id, DATA_CONFIG_NAME)
         else:
-            print("Loading data config from huggingface repo")
+            logger.info("Loading data config from huggingface repo")
             data_config_file = download_from_hf(
                 repo_id=model_id,
                 filename=DATA_CONFIG_NAME,
@@ -244,7 +220,6 @@ class HuggingfaceMixin:
         wandb_repo: str,
         wandb_ids: list[str] | str,
         card_template_path: str,
-        datamodule_config_path: str | None = None,
         experiment_config_path: str | None = None,
         hf_repo_id: str | None = None,
         push_to_hub: bool = False,
@@ -260,8 +235,6 @@ class HuggingfaceMixin:
                 The path to the data config.
             wandb_repo: Identifier of the repo on wandb.
             wandb_ids: Identifier(s) of the model on wandb.
-            datamodule_config_path:
-                The path to the datamodule config.
             experiment_config_path:
                 The path to the full experimental config.
             hf_repo_id:
@@ -286,18 +259,14 @@ class HuggingfaceMixin:
                 yaml.dump(model_config, outfile, sort_keys=False, default_flow_style=False)
 
         # Save cleaned version of input data configuration file
-        with open(data_config_path) as cfg:
-            config = yaml.load(cfg, Loader=yaml.FullLoader)
-
+        config = load_yaml_configuration(data_config_path)
         config = fill_config_paths_with_placeholder(config)
         config = minimize_config_for_model(config, self)
 
-        with open(save_directory / DATA_CONFIG_NAME, "w") as outfile:
-            yaml.dump(config, outfile, sort_keys=False, default_flow_style=False)
-
-        # Save the datamodule config
-        if datamodule_config_path is not None:
-            shutil.copyfile(datamodule_config_path, save_directory / DATAMODULE_CONFIG_NAME)
+        # save_yaml_configuration will not overwrite, so remove any previously saved data config
+        data_config_save_path = save_directory / DATA_CONFIG_NAME
+        data_config_save_path.unlink(missing_ok=True)
+        save_yaml_configuration(config, str(data_config_save_path))
 
         # Save the full experimental config
         if experiment_config_path is not None:
@@ -328,7 +297,7 @@ class HuggingfaceMixin:
                 f"    title: {c.title}\n"
             )
 
-            print(message)
+            logger.info(message)
 
 
     @staticmethod
@@ -381,39 +350,27 @@ class BaseModel(torch.nn.Module, HuggingfaceMixin):
 
     def __init__(
         self,
-        history_minutes: int,
-        forecast_minutes: int,
-        output_quantiles: list[float] | None = None,
-        interval_minutes: int = 30,
+        output_sequence_length: int,
+        output_quantiles: list[float],
     ):
         """Abtstract base class for PVNet submodels.
 
         Args:
-            history_minutes (int): Length of the generation history period in minutes
-            forecast_minutes (int): Length of the generation forecast period in minutes
-            output_quantiles: A list of float (0.0, 1.0) quantiles to predict values for. If set to
-                None the output is a single value.
-            interval_minutes: The interval in minutes between each timestep in the data
+            output_sequence_length: Number of time steps in the generation target, which the model
+                forecasts.
+            output_quantiles: A list of float (0.0, 1.0) quantiles to predict values for. Must
+                include 0.5, which is used as the point prediction. Use [0.5] to train on MAE.
         """
         super().__init__()
 
-        self.history_minutes = history_minutes
-        self.forecast_minutes = forecast_minutes
+        if 0.5 not in output_quantiles:
+            raise ValueError(f"output_quantiles must include 0.5, got {output_quantiles}")
+
+        self.output_sequence_length = output_sequence_length
         self.output_quantiles = output_quantiles
-        self.interval_minutes = interval_minutes
-
-        # Number of timestemps for 30 minutely data
-        self.history_len = history_minutes // interval_minutes
-        self.forecast_len = (forecast_minutes) // interval_minutes
-
-        # Store whether the model should use quantile regression or simply predict the mean
-        self.use_quantile_regression = self.output_quantiles is not None
 
         # Store the number of ouput features that the model should predict for
-        if self.use_quantile_regression:
-            self.num_output_features = self.forecast_len * len(self.output_quantiles)
-        else:
-            self.num_output_features = self.forecast_len
+        self.num_output_features = self.output_sequence_length * len(self.output_quantiles)
 
     def _quantiles_to_prediction(self, y_quantiles: torch.Tensor) -> torch.Tensor:
         """

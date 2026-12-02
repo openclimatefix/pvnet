@@ -2,40 +2,22 @@ _target_: pvnet.training.lightning_module.PVNetLightningModule
 
 model:
   _target_: pvnet.models.LateFusionModel
+
+  output_network:
+    _target_: pvnet.models.late_fusion.output_networks.ResidualLinearNetwork
+    _partial_: True
+    fc_hidden_features: 128
+    n_res_blocks: 6
+    res_block_layers: 2
+    dropout_frac: 0.0
+
+  # Number of time steps in the generation target window of the data config
+  output_sequence_length: 16
+
   output_quantiles: [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
 
-  #--------------------------------------------
-  # NWP encoder
-  #--------------------------------------------
-
-  nwp_encoders_dict:
-    ukv:
-      _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
-      _partial_: True
-      # Number of time steps in the ukv window of the data config
-      sequence_length: 11
-      in_channels: 6
-      out_features: 256
-      number_of_conv3d_layers: 6
-      conv3d_channels: 32
-      image_size_pixels: 24
-    ecmwf:
-      _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
-      _partial_: True
-      # Number of time steps in the ecmwf window of the data config
-      sequence_length: 11
-      in_channels: 11
-      out_features: 256
-      number_of_conv3d_layers: 4
-      conv3d_channels: 32
-      image_size_pixels: 12
-
-  #--------------------------------------------
-  # Sat encoder settings
-  #--------------------------------------------
-
   sat_encoder:
-    _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
+    _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
     _partial_: True
     # Number of time steps in the satellite window of the data config
     sequence_length: 7
@@ -45,24 +27,46 @@ model:
     conv3d_channels: 32
     image_size_pixels: 24
 
-  add_image_embedding_channel: False
+  nwp_encoders:
+    ukv:
+      _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
+      _partial_: True
+      # Number of time steps in the ukv window of the data config
+      sequence_length: 11
+      in_channels: 6
+      out_features: 256
+      number_of_conv3d_layers: 6
+      conv3d_channels: 32
+      image_size_pixels: 24
+    ecmwf:
+      _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
+      _partial_: True
+      # Number of time steps in the ecmwf window of the data config
+      sequence_length: 11
+      in_channels: 11
+      out_features: 256
+      number_of_conv3d_layers: 4
+      conv3d_channels: 32
+      image_size_pixels: 12
 
-  #--------------------------------------------
-  # Tabular network settings
-  #--------------------------------------------
-
-  output_network:
-    _target_: pvnet.models.late_fusion.linear_networks.networks.ResFCNet
+  generation_encoder:
+    _target_: pvnet.models.late_fusion.time_series_encoders.FlattenEncoder
     _partial_: True
-    fc_hidden_features: 128
-    n_res_blocks: 6
-    res_block_layers: 2
-    dropout_frac: 0.0
+    # Number of time steps in the generation input window of the data config
+    sequence_length: 5
 
-  embedding_dim: 16
-  include_sun: True
-  include_generation_history: False
-  t0_embedding_dim: 5
+  solar_encoder:
+    _target_: pvnet.models.late_fusion.time_series_encoders.LinearEncoder
+    _partial_: True
+    # Number of time steps in the solar_position window of the data config
+    sequence_length: 21
+    out_features: 16
+
+  datetime_encoder:
+    _target_: pvnet.models.late_fusion.time_series_encoders.FlattenEncoder
+    _partial_: True
+    # Number of time steps in the datetime_encoding window of the data config
+    sequence_length: 21
 
   # The mapping between the location IDs and their embedding indices
   location_id_mapping:
@@ -72,17 +76,12 @@ model:
     "room_a113": 4
   # ...
 
-  #--------------------------------------------
-  # Times
-  #--------------------------------------------
+  location_embedding_dim: 16
 
-  # Foreast and time settings
-  forecast_minutes: 480
-  history_minutes: 120
+  add_location_channel: False
 
-# ----------------------------------------------
-# Optimizer
-# ----------------------------------------------
+  t0_embedding_features: 5
+
 optimizer:
   _target_: pvnet.optimizers.EmbAdamWReduceLROnPlateau
   lr: 0.0001

@@ -43,7 +43,7 @@ def wandb_line_plot(
 def plot_sample_forecasts(
     batch: TensorBatch,
     y_hat: torch.Tensor,
-    quantiles: list[float] | None,
+    quantiles: list[float],
 ) -> plt.Figure:
     """Plot a batch of data and the forecast from that batch"""
 
@@ -61,24 +61,15 @@ def plot_sample_forecasts(
 
         ax.plot(forecast_times, y[i], marker=".", color="k", label=r"$y$")
 
-        if quantiles is None:
+        cm = pylab.get_cmap("twilight")
+        for nq, q in enumerate(quantiles):
             ax.plot(
                 forecast_times,
-                y_hat[i],
-                marker=".",
-                color="r",
-                label=r"$\hat{y}$",
+                y_hat[i, :, nq],
+                color=cm(q),
+                label=r"$\hat{y}$" + f"({q})",
+                alpha=0.7,
             )
-        else:
-            cm = pylab.get_cmap("twilight")
-            for nq, q in enumerate(quantiles):
-                ax.plot(
-                    forecast_times,
-                    y_hat[i, :, nq],
-                    color=cm(q),
-                    label=r"$\hat{y}$" + f"({q})",
-                    alpha=0.7,
-                )
 
         ax.set_title(f"ID: {ids[i]} | {forecast_times[0].date()}", fontsize="small")
 
@@ -94,10 +85,8 @@ def plot_sample_forecasts(
     
     for ax in axes[-1, :]:
         ax.set_xlabel("Time (hour of day)")
-
-    title =  "Normed generation output"
     
-    plt.suptitle(title)
+    plt.suptitle("Normed generation output")
     plt.tight_layout()
 
     return fig

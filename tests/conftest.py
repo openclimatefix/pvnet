@@ -220,12 +220,7 @@ def batch(streamed_datamodule) -> TensorBatch:
 
 @pytest.fixture(scope="session")
 def satellite_batch_component(batch) -> torch.Tensor:
-    return torch.swapaxes(batch["satellite"], 1, 2).float()
-
-
-@pytest.fixture()
-def model_minutes_kwargs() -> dict:
-    return dict(forecast_minutes=480, history_minutes=60)
+    return batch["satellite"].float()
 
 
 @pytest.fixture()
@@ -240,10 +235,10 @@ def encoder_model_kwargs() -> dict:
 
 
 @pytest.fixture()
-def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
+def raw_late_fusion_model_kwargs() -> dict:
     return dict(
         sat_encoder=dict(
-            _target_="pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet",
+            _target_="pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
             _partial_=True,
             sequence_length=7,
             in_channels=11,
@@ -252,9 +247,9 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
             conv3d_channels=32,
             image_size_pixels=24,
         ),
-        nwp_encoders_dict={
+        nwp_encoders={
             "ukv": dict(
-                _target_="pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet",
+                _target_="pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
                 _partial_=True,
                 sequence_length=11,
                 in_channels=4,
@@ -264,7 +259,7 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
                 image_size_pixels=24,
             ),
             "ecmwf": dict(
-                _target_="pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet",
+                _target_="pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
                 _partial_=True,
                 sequence_length=11,
                 in_channels=3,
@@ -276,9 +271,9 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
             ),
         },
         
-        add_image_embedding_channel=True,
+        add_location_channel=True,
         output_network=dict(
-            _target_="pvnet.models.late_fusion.linear_networks.networks.ResFCNet",
+            _target_="pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
             _partial_=True,
             fc_hidden_features=128,
             n_res_blocks=6,
@@ -286,10 +281,20 @@ def raw_late_fusion_model_kwargs(model_minutes_kwargs) -> dict:
             dropout_frac=0.0,
         ),
         location_id_mapping={str(i): i for i in range(318)},
-        embedding_dim=16,
-        include_sun=True,
-        include_generation_history=True,
-        **model_minutes_kwargs,
+        location_embedding_dim=16,
+        generation_encoder=dict(
+            _target_="pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
+            _partial_=True,
+            sequence_length=3,
+        ),
+        solar_encoder=dict(
+            _target_="pvnet.models.late_fusion.time_series_encoders.LinearEncoder",
+            _partial_=True,
+            sequence_length=19,
+            out_features=16,
+        ),
+        output_sequence_length=16,
+        output_quantiles=[0.1, 0.5, 0.9],
     )
 
 
@@ -304,14 +309,14 @@ def late_fusion_model(late_fusion_model_kwargs) -> LateFusionModel:
 
 
 @pytest.fixture()
-def raw_late_fusion_model_kwargs_generation_history(model_minutes_kwargs) -> dict:
+def raw_late_fusion_model_kwargs_generation_history() -> dict:
     return dict(
         # Set inputs to None/False apart from generation history
         sat_encoder=None,
-        nwp_encoders_dict=None,
-        add_image_embedding_channel=False,
+        nwp_encoders=None,
+        add_location_channel=False,
         output_network=dict(
-            _target_="pvnet.models.late_fusion.linear_networks.networks.ResFCNet",
+            _target_="pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
             _partial_=True,
             fc_hidden_features=128,
             n_res_blocks=6,
@@ -319,14 +324,21 @@ def raw_late_fusion_model_kwargs_generation_history(model_minutes_kwargs) -> dic
             dropout_frac=0.0,
         ),
         location_id_mapping=None,
-        embedding_dim=None,
-        include_sun=False,
-        include_time=True,
-        t0_embedding_dim=3,
-        include_generation_history=True,
-        forecast_minutes=480, 
-        history_minutes=60,
-        interval_minutes=30,
+        location_embedding_dim=None,
+        generation_encoder=dict(
+            _target_="pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
+            _partial_=True,
+            sequence_length=3,
+        ),
+        datetime_encoder=dict(
+            _target_="pvnet.models.late_fusion.time_series_encoders.LinearEncoder",
+            _partial_=True,
+            sequence_length=19,
+            out_features=32,
+        ),
+        t0_embedding_features=3,
+        output_sequence_length=16,
+        output_quantiles=[0.1, 0.5, 0.9],
     )
 
 
@@ -338,11 +350,6 @@ def late_fusion_model_kwargs_generation_history(raw_late_fusion_model_kwargs_gen
 @pytest.fixture()
 def late_fusion_model_generation_history(late_fusion_model_kwargs_generation_history) -> LateFusionModel:
     return LateFusionModel(**late_fusion_model_kwargs_generation_history)
-
-
-@pytest.fixture()
-def late_fusion_quantile_model(late_fusion_model_kwargs) -> LateFusionModel:
-    return LateFusionModel(output_quantiles=[0.1, 0.5, 0.9], **late_fusion_model_kwargs)
 
 
 @pytest.fixture

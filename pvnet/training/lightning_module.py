@@ -82,9 +82,8 @@ class PVNetLightningModule(pl.LightningModule):
 
         losses = {}
 
-        if self.model.use_quantile_regression:
-            losses["quantile_loss"] = self._calculate_quantile_loss(y_hat, y)
-            y_hat = self.model._quantiles_to_prediction(y_hat)
+        losses["quantile_loss"] = self._calculate_quantile_loss(y_hat, y)
+        y_hat = self.model._quantiles_to_prediction(y_hat)
 
         losses.update({"MSE": F.mse_loss(y_hat, y), "MAE": F.l1_loss(y_hat, y)})
 
@@ -101,11 +100,7 @@ class PVNetLightningModule(pl.LightningModule):
 
         self.log_dict(losses, on_step=True, on_epoch=True, batch_size=y.size(0))
 
-        if self.model.use_quantile_regression:
-            opt_target = losses["quantile_loss/train"]
-        else:
-            opt_target = losses["MAE/train"]
-        return opt_target
+        return losses["quantile_loss/train"]
 
     def _calculate_val_losses(
         self,
@@ -116,18 +111,17 @@ class PVNetLightningModule(pl.LightningModule):
 
         losses = {}
 
-        if self.model.use_quantile_regression:
-            metric_name = "val_fraction_below/fraction_below_{:.2f}_quantile"
-            # Add fraction below each quantile for calibration
-            val_quantiles = np.zeros(len(self.model.output_quantiles))
-            for i, quantile in enumerate(self.model.output_quantiles):
-                below_quant = y <= y_hat[..., i]
-                # Mask values small values, which are dominated by night
-                mask = y >= 0.01
-                below_quant_masked_mean = below_quant[mask].float().mean()
-                losses[metric_name.format(quantile)] = below_quant_masked_mean
-                val_quantiles[i] = below_quant_masked_mean
-            self._val_quantiles.append(val_quantiles)
+        metric_name = "val_fraction_below/fraction_below_{:.2f}_quantile"
+        # Add fraction below each quantile for calibration
+        val_quantiles = np.zeros(len(self.model.output_quantiles))
+        for i, quantile in enumerate(self.model.output_quantiles):
+            below_quant = y <= y_hat[..., i]
+            # Mask values small values, which are dominated by night
+            mask = y >= 0.01
+            below_quant_masked_mean = below_quant[mask].float().mean()
+            losses[metric_name.format(quantile)] = below_quant_masked_mean
+            val_quantiles[i] = below_quant_masked_mean
+        self._val_quantiles.append(val_quantiles)
 
         return losses
 
@@ -153,11 +147,7 @@ class PVNetLightningModule(pl.LightningModule):
         ids = np.array(batch["location_id"])
         init_times_utc = pd.to_datetime(batch["t0"].cpu().numpy(), unit="s")
 
-        if self.model.use_quantile_regression:
-            p_levels = self.model.output_quantiles
-        else:
-            p_levels = [0.5]
-            y_hat = y_hat[..., None]
+        p_levels = self.model.output_quantiles
 
         ds_preds_batch = xr.Dataset(
             data_vars={
@@ -177,8 +167,7 @@ class PVNetLightningModule(pl.LightningModule):
         # Set up stores which we will fill during validation
         self.all_val_results: list[xr.Dataset] = []
         self._val_horizon_maes: list[np.array] = []
-        if self.model.use_quantile_regression:
-            self._val_quantiles: list[np.array] = []
+        self._val_quantiles: list[np.array] = []
 
         # Plot some sample forecasts
         val_dataset = self.trainer.val_dataloaders.dataset
@@ -235,10 +224,7 @@ class PVNetLightningModule(pl.LightningModule):
         losses.update(self._calculate_val_losses(y, y_hat))
 
         # Calculate the horizon MAE/MSE metrics
-        if self.model.use_quantile_regression:
-            y_hat_mid = self.model._quantiles_to_prediction(y_hat)
-        else:
-            y_hat_mid = y_hat
+        y_hat_mid = self.model._quantiles_to_prediction(y_hat)
 
         mae_step, mse_step = self._calculate_step_metrics(y, y_hat_mid)
 
@@ -295,7 +281,7 @@ class PVNetLightningModule(pl.LightningModule):
 
             # Create the horizon accuracy curve
             horizon_mae_plot = wandb_line_plot(
-                x=np.arange(self.model.forecast_len),
+                x=np.arange(self.model.output_sequence_length),
                 y=val_horizon_maes,
                 xlabel="Horizon step",
                 ylabel="MAE",
@@ -308,20 +294,19 @@ class PVNetLightningModule(pl.LightningModule):
             )
 
             # Create a quantile-quantile plot
-            if self.model.use_quantile_regression:
-                val_quantiles = np.mean(self._val_quantiles, axis=0)
-                self._val_quantiles = []
-                    
-                qq_plot = wandb_line_plot(
-                    x=self.model.output_quantiles,
-                    y=val_quantiles,
-                    xlabel="Target quantile",
-                    ylabel="Fraction below quantile",
-                    title="Quantile-quantile plot",
-                    add_identity_line=True
-                )
+            val_quantiles = np.mean(self._val_quantiles, axis=0)
+            self._val_quantiles = []
 
-                wandb.log(
-                    {"quantile_quantile": qq_plot},
-                    step=self.trainer.global_step,                
-                )
+            qq_plot = wandb_line_plot(
+                x=self.model.output_quantiles,
+                y=val_quantiles,
+                xlabel="Target quantile",
+                ylabel="Fraction below quantile",
+                title="Quantile-quantile plot",
+                add_identity_line=True
+            )
+
+            wandb.log(
+                {"quantile_quantile": qq_plot},
+                step=self.trainer.global_step,
+            )
