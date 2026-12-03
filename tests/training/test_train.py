@@ -8,6 +8,7 @@ import wandb
 from omegaconf import DictConfig
 
 from pvnet.training.train import train as pvnet_train
+from pvnet.utils import DATA_CONFIG_NAME, FULL_CONFIG_NAME, LOCATIONS_NAME, MODEL_CONFIG_NAME
 
 
 @pytest.fixture()
@@ -136,6 +137,11 @@ def test_train_pvnet(
     # Check that checkpoint exists
     ckpt_paths = list(Path(wandb_save_dir).parent.glob("*/last.ckpt"))
     assert len(ckpt_paths) == 1,  f"expected one checkpoint called last.ckpt at end of epoch, got {ckpt_paths}"
+
+    # Check that the configs and locations needed to publish the model are saved with it
+    save_dir = ckpt_paths[0].parent
+    for filename in [MODEL_CONFIG_NAME, DATA_CONFIG_NAME, LOCATIONS_NAME, FULL_CONFIG_NAME]:
+        assert (save_dir / filename).is_file(), f"{filename} was not saved"
 
 def _assert_same_dict(dict0: dict, dict1: dict, desc: str = ""):
     """

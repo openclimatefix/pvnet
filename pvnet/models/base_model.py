@@ -22,6 +22,7 @@ from safetensors.torch import load_file, save_file
 from pvnet.utils import (
     DATA_CONFIG_NAME,
     FULL_CONFIG_NAME,
+    LOCATIONS_NAME,
     MODEL_CARD_NAME,
     MODEL_CONFIG_NAME,
     PYTORCH_WEIGHTS_NAME,
@@ -217,6 +218,7 @@ class HuggingfaceMixin:
         save_directory: str,
         model_config: dict,
         data_config_path: str,
+        locations_path: str,
         wandb_repo: str,
         wandb_ids: list[str] | str,
         card_template_path: str,
@@ -227,24 +229,17 @@ class HuggingfaceMixin:
         """Save weights in local directory or upload to huggingface hub.
 
         Args:
-            save_directory:
-                Path to directory in which the model weights and configuration will be saved.
-            model_config (`dict`):
-                Model configuration specified as a key/value dictionary.
-            data_config_path:
-                The path to the data config.
+            save_directory: Path to directory in which the model weights and configuration will be
+                saved.
+            model_config: Model configuration specified as a key/value dictionary.
+            data_config_path: The path to the data config.
+            locations_path: The path to the locations CSV.
             wandb_repo: Identifier of the repo on wandb.
             wandb_ids: Identifier(s) of the model on wandb.
-            experiment_config_path:
-                The path to the full experimental config.
-            hf_repo_id:
-                ID of your repository on the Hub. Used only if `push_to_hub=True`. Will default to
-                the folder name if not provided.
-            push_to_hub (`bool`, *optional*, defaults to `False`):
-                Whether or not to push your model to the HuggingFace Hub after saving it.
-
-            card_template_path: Path to the HuggingFace model card template. Defaults to card in
-                PVNet library if set to None.
+            card_template_path: Path to the HuggingFace model card template.
+            experiment_config_path: The path to the full experimental config.
+            hf_repo_id: ID of your repository on the Hub. Used only if `push_to_hub` is True.
+            push_to_hub: Whether or not to push your model to the HuggingFace Hub after saving it.
         """
 
         save_directory = Path(save_directory)
@@ -267,6 +262,8 @@ class HuggingfaceMixin:
         data_config_save_path = save_directory / DATA_CONFIG_NAME
         data_config_save_path.unlink(missing_ok=True)
         save_yaml_configuration(config, str(data_config_save_path))
+
+        shutil.copyfile(locations_path, save_directory / LOCATIONS_NAME)
 
         # Save the full experimental config
         if experiment_config_path is not None:

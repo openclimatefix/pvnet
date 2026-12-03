@@ -47,7 +47,7 @@ dev=[
 
 # TODO: Replace with a version constraint once ocf-data-sampler v2 is released
 [tool.uv.sources]
-ocf-data-sampler = { git = "https://github.com/openclimatefix/ocf-data-sampler", branch = "part_45" }
+ocf-data-sampler = { git = "https://github.com/openclimatefix/ocf-data-sampler", branch = "dev_feb2026_speedups" }
 
 [tool.setuptools-git-versioning]
 enabled = true

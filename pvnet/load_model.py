@@ -11,6 +11,7 @@ from pvnet.models.ensemble import Ensemble
 from pvnet.utils import (
     DATA_CONFIG_NAME,
     FULL_CONFIG_NAME,
+    LOCATIONS_NAME,
     MODEL_CONFIG_NAME,
 )
 
@@ -18,7 +19,7 @@ from pvnet.utils import (
 def get_model_from_checkpoints(
     checkpoint_dir_paths: list[str],
     val_best: bool = True,
-) -> tuple[torch.nn.Module, dict, str, str]:
+) -> tuple[torch.nn.Module, dict, str, str, str]:
     """Load a model from its checkpoint directory
 
     Returns:
@@ -26,6 +27,7 @@ def get_model_from_checkpoints(
             model: nn.Module of pretrained model.
             model_config: path to model config used to train the model.
             data_config: path to data config used to create samples for the model.
+            locations: path to locations CSV used to create samples for the model.
             experiment_configs: path to the full experimental config.
 
     """
@@ -34,6 +36,7 @@ def get_model_from_checkpoints(
     model_configs = []
     models = []
     data_configs = []
+    locations_paths = []
     experiment_configs = []
 
     for path in checkpoint_dir_paths:
@@ -68,12 +71,11 @@ def get_model_from_checkpoints(
         else:
             raise FileNotFoundError(f"File {data_config} does not exist")
 
+        # Store the locations CSV used for the model
+        locations_paths.append(f"{path}/{LOCATIONS_NAME}")
+
         # Store the full experiment config used to train the model
-        experiment_config = f"{path}/{FULL_CONFIG_NAME}"
-        if os.path.isfile(experiment_config):
-            experiment_configs.append(experiment_config)
-        else:
-            raise FileNotFoundError(f"File {experiment_config} does not exist")
+        experiment_configs.append(f"{path}/{FULL_CONFIG_NAME}")
 
     if is_ensemble:
         model_config = {
@@ -88,8 +90,9 @@ def get_model_from_checkpoints(
 
     # Assume if using an ensemble that the members were trained on the same input data
     data_config = data_configs[0]
+    locations_path = locations_paths[0]
 
     # TODO: How should we save the experimental configs if we had an ensemble?
     experiment_config = experiment_configs[0]
 
-    return model, model_config, data_config, experiment_config
+    return model, model_config, data_config, locations_path, experiment_config

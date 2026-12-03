@@ -10,7 +10,8 @@ def test_save_pretrained(
     tmp_path, 
     late_fusion_model, 
     raw_late_fusion_model_kwargs, 
-    data_config_path
+    data_config_path,
+    locations_csv_path,
 ):
 
     # Construct the model config
@@ -25,6 +26,7 @@ def test_save_pretrained(
         save_directory=model_output_dir,
         model_config=model_config,
         data_config_path=data_config_path,
+        locations_path=locations_csv_path,
         wandb_repo="test",
         wandb_ids="abc",
         card_template_path=card_path,
