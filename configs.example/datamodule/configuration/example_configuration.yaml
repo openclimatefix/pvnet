@@ -40,7 +40,7 @@ t0_embedding:
 nwp:
 
   ukv:
-    provider: ukv
+    provider: mo_ukv
     # Path to UKV NWP data in zarr format
     # n.b. It is not necessary to use multiple or any NWP data. These entries can be removed
     zarr_path: PLACEHOLDER.zarr
@@ -76,7 +76,7 @@ nwp:
         std: 3.94718813
 
   ecmwf:
-    provider: ecmwf
+    provider: ecmwf_ifs
     # Path to ECMWF NWP data in zarr format
     zarr_path: PLACEHOLDER.zarr
     reject_nan: False
