@@ -15,7 +15,7 @@ generation:
 
 nwp:
   ukv:
-    provider: ukv
+    provider: mo_ukv
     zarr_path: set_in_temp_file
     interval_start_minutes: -120
     interval_end_minutes: 480
@@ -31,7 +31,7 @@ nwp:
       180: 1.0
 
   ecmwf:
-    provider: ecmwf
+    provider: ecmwf_ifs
     zarr_path: set_in_temp_file
     interval_start_minutes: -120
     interval_end_minutes: 480
