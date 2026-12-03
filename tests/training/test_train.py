@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-import torch
 import pytest
+import torch
 import wandb
 from omegaconf import DictConfig
 
@@ -164,7 +164,7 @@ def test_checkpoint_load(
     wandb_save_dir
 ):
     """Test saving and loading from checkpoint from previous test"""
-    ckpt_epoch0_path = list(Path(wandb_save_dir).parent.glob("*/epoch=0*.ckpt"))[0]
+    ckpt_epoch0_path = next(iter(Path(wandb_save_dir).parent.glob("*/epoch=0*.ckpt")))
 
     # Extend max_epochs by 1 to continue training from checkpoint
     trainer_cfg_cpu['max_epochs'] = 2

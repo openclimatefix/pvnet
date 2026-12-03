@@ -1616,8 +1616,8 @@ wheels = [
 
 [[package]]
 name = "ocf-data-sampler"
-version = "1.0.23.post61+git.e9c9fc56"
-source = { git = "https://github.com/openclimatefix/ocf-data-sampler?branch=part_45#e9c9fc56eb472cdc8a971dbc0776f5865bbebd77" }
+version = "1.0.24.post57+git.44e5c585"
+source = { git = "https://github.com/openclimatefix/ocf-data-sampler?branch=dev_feb2026_speedups#44e5c585d7216b6a56d5382478376ca2bf375ee8" }
 dependencies = [
     { name = "numpy" },
     { name = "pandas" },
@@ -1930,7 +1930,7 @@ requires-dist = [
     { name = "lightning", marker = "extra == 'train'" },
     { name = "matplotlib", marker = "extra == 'train'" },
     { name = "numpy", marker = "extra == 'train'" },
-    { name = "ocf-data-sampler", git = "https://github.com/openclimatefix/ocf-data-sampler?branch=part_45" },
+    { name = "ocf-data-sampler", git = "https://github.com/openclimatefix/ocf-data-sampler?branch=dev_feb2026_speedups" },
     { name = "omegaconf" },
     { name = "pandas", marker = "extra == 'train'" },
     { name = "pyyaml" },

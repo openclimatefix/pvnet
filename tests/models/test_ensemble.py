@@ -3,10 +3,10 @@ from pvnet.models.ensemble import Ensemble
 
 def test_model_init(late_fusion_model):
     # Without weighting
-    ensemble_model = Ensemble(model_list=[late_fusion_model] * 3, weights=None)
+    Ensemble(model_list=[late_fusion_model] * 3, weights=None)
 
     # With weighting
-    ensemble_model = Ensemble(model_list=[late_fusion_model] * 3, weights=[1, 2, 3])
+    Ensemble(model_list=[late_fusion_model] * 3, weights=[1, 2, 3])
 
 
 def test_model_forward(late_fusion_model, batch):

@@ -1,6 +1,7 @@
-from pvnet.models.late_fusion.output_networks import ResidualLinearNetwork
 import pytest
 import torch
+
+from pvnet.models.late_fusion.output_networks import ResidualLinearNetwork
 
 
 @pytest.fixture()
@@ -15,7 +16,7 @@ def fc_batch_batch():
 
 @pytest.fixture()
 def linear_network_kwargs():
-    return dict(in_features=100, out_features=10)
+    return {"in_features": 100, "out_features": 10}
 
 
 def _test_model_forward(batch, model_class, model_kwargs):

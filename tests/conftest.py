@@ -226,76 +226,76 @@ def satellite_batch_component(batch) -> torch.Tensor:
 @pytest.fixture()
 def encoder_model_kwargs() -> dict:
     # Used to test encoder model on satellite data
-    return dict(
-        sequence_length=7,  # 30 minutes of 5 minutely satellite data = 7 time steps
-        image_size_pixels=24,
-        in_channels=11,
-        out_features=128,
-    )
+    return {
+        "sequence_length": 7,  # 30 minutes of 5 minutely satellite data = 7 time steps
+        "image_size_pixels": 24,
+        "in_channels": 11,
+        "out_features": 128,
+    }
 
 
 @pytest.fixture()
 def raw_late_fusion_model_kwargs() -> dict:
-    return dict(
-        sat_encoder=dict(
-            _target_="pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
-            _partial_=True,
-            sequence_length=7,
-            in_channels=11,
-            out_features=128,
-            number_of_conv3d_layers=6,
-            conv3d_channels=32,
-            image_size_pixels=24,
-        ),
-        nwp_encoders={
-            "ukv": dict(
-                _target_="pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
-                _partial_=True,
-                sequence_length=11,
-                in_channels=4,
-                out_features=128,
-                number_of_conv3d_layers=6,
-                conv3d_channels=32,
-                image_size_pixels=24,
-            ),
-            "ecmwf": dict(
-                _target_="pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
-                _partial_=True,
-                sequence_length=11,
-                in_channels=3,
-                out_features=128,
-                number_of_conv3d_layers=2,
-                stride=[1,2,2],
-                conv3d_channels=32,
-                image_size_pixels=12,
-            ),
+    return {
+        "sat_encoder": {
+            "_target_": "pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
+            "_partial_": True,
+            "sequence_length": 7,
+            "in_channels": 11,
+            "out_features": 128,
+            "number_of_conv3d_layers": 6,
+            "conv3d_channels": 32,
+            "image_size_pixels": 24,
+        },
+        "nwp_encoders": {
+            "ukv": {
+                "_target_": "pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
+                "_partial_": True,
+                "sequence_length": 11,
+                "in_channels": 4,
+                "out_features": 128,
+                "number_of_conv3d_layers": 6,
+                "conv3d_channels": 32,
+                "image_size_pixels": 24,
+            },
+            "ecmwf": {
+                "_target_": "pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
+                "_partial_": True,
+                "sequence_length": 11,
+                "in_channels": 3,
+                "out_features": 128,
+                "number_of_conv3d_layers": 2,
+                "stride": [1,2,2],
+                "conv3d_channels": 32,
+                "image_size_pixels": 12,
+            },
         },
         
-        add_location_channel=True,
-        output_network=dict(
-            _target_="pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
-            _partial_=True,
-            fc_hidden_features=128,
-            n_res_blocks=6,
-            res_block_layers=2,
-            dropout_frac=0.0,
-        ),
-        location_id_mapping={str(i): i for i in range(318)},
-        location_embedding_dim=16,
-        generation_encoder=dict(
-            _target_="pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
-            _partial_=True,
-            sequence_length=3,
-        ),
-        solar_encoder=dict(
-            _target_="pvnet.models.late_fusion.time_series_encoders.LinearEncoder",
-            _partial_=True,
-            sequence_length=19,
-            out_features=16,
-        ),
-        output_sequence_length=16,
-        output_quantiles=[0.1, 0.5, 0.9],
-    )
+        "add_location_channel": True,
+        "output_network": {
+            "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
+            "_partial_": True,
+            "fc_hidden_features": 128,
+            "n_res_blocks": 6,
+            "res_block_layers": 2,
+            "dropout_frac": 0.0,
+        },
+        "location_id_mapping": {str(i): i for i in range(318)},
+        "location_embedding_dim": 16,
+        "generation_encoder": {
+            "_target_": "pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
+            "_partial_": True,
+            "sequence_length": 3,
+        },
+        "solar_encoder": {
+            "_target_": "pvnet.models.late_fusion.time_series_encoders.LinearEncoder",
+            "_partial_": True,
+            "sequence_length": 19,
+            "out_features": 16,
+        },
+        "output_sequence_length": 16,
+        "output_quantiles": [0.1, 0.5, 0.9],
+    }
 
 
 @pytest.fixture()
@@ -310,36 +310,36 @@ def late_fusion_model(late_fusion_model_kwargs) -> LateFusionModel:
 
 @pytest.fixture()
 def raw_late_fusion_model_kwargs_generation_history() -> dict:
-    return dict(
+    return {
         # Set inputs to None/False apart from generation history
-        sat_encoder=None,
-        nwp_encoders=None,
-        add_location_channel=False,
-        output_network=dict(
-            _target_="pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
-            _partial_=True,
-            fc_hidden_features=128,
-            n_res_blocks=6,
-            res_block_layers=2,
-            dropout_frac=0.0,
-        ),
-        location_id_mapping=None,
-        location_embedding_dim=None,
-        generation_encoder=dict(
-            _target_="pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
-            _partial_=True,
-            sequence_length=3,
-        ),
-        datetime_encoder=dict(
-            _target_="pvnet.models.late_fusion.time_series_encoders.LinearEncoder",
-            _partial_=True,
-            sequence_length=19,
-            out_features=32,
-        ),
-        t0_embedding_features=3,
-        output_sequence_length=16,
-        output_quantiles=[0.1, 0.5, 0.9],
-    )
+        "sat_encoder": None,
+        "nwp_encoders": None,
+        "add_location_channel": False,
+        "output_network": {
+            "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
+            "_partial_": True,
+            "fc_hidden_features": 128,
+            "n_res_blocks": 6,
+            "res_block_layers": 2,
+            "dropout_frac": 0.0,
+        },
+        "location_id_mapping": None,
+        "location_embedding_dim": None,
+        "generation_encoder": {
+            "_target_": "pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
+            "_partial_": True,
+            "sequence_length": 3,
+        },
+        "datetime_encoder": {
+            "_target_": "pvnet.models.late_fusion.time_series_encoders.LinearEncoder",
+            "_partial_": True,
+            "sequence_length": 19,
+            "out_features": 32,
+        },
+        "t0_embedding_features": 3,
+        "output_sequence_length": 16,
+        "output_quantiles": [0.1, 0.5, 0.9],
+    }
 
 
 @pytest.fixture()

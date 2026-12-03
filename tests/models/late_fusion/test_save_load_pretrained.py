@@ -1,7 +1,7 @@
 from importlib.metadata import version
-from pvnet.models import BaseModel
-import pvnet.model_cards
 
+import pvnet.model_cards
+from pvnet.models import BaseModel
 
 card_path = f"{pvnet.model_cards.__path__[0]}/empty_model_card_template.md"
 
@@ -52,5 +52,5 @@ def test_create_hugging_face_model_card():
     ocf_sampler_version = version("ocf-data-sampler")
     has_ocf_data_sampler= f"ocf-data-sampler=={ocf_sampler_version}" in card_markdown
 
-    assert has_pvnet, f"The hugging face card created does not display the PVNet package version"
-    assert has_ocf_data_sampler, f"The hugging face card created does not display the ocf-data-sampler package version"
+    assert has_pvnet, "The hugging face card created does not display the PVNet package version"
+    assert has_ocf_data_sampler, "The hugging face card created does not display the ocf-data-sampler package version"
