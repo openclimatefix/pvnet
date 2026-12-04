@@ -201,7 +201,7 @@ def data_config_path(
 
 
 @pytest.fixture(scope="session")
-def streamed_datamodule(data_config_path) -> PVNetDataModule:
+def datamodule(data_config_path) -> PVNetDataModule:
     dm = PVNetDataModule(
         train_periods=[[None, None]],
         val_periods=[[None, None]],
@@ -214,8 +214,8 @@ def streamed_datamodule(data_config_path) -> PVNetDataModule:
     return dm
 
 @pytest.fixture(scope="session")
-def batch(streamed_datamodule) -> TensorBatch:
-    return next(iter(streamed_datamodule.train_dataloader()))
+def batch(datamodule) -> TensorBatch:
+    return next(iter(datamodule.train_dataloader()))
 
 
 @pytest.fixture(scope="session")

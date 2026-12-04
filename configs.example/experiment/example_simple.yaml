@@ -6,7 +6,7 @@
 defaults:
   - override /trainer: default.yaml # choose trainer from 'configs/trainer/'
   - override /model: late_fusion.yaml
-  - override /datamodule: streamed_samples.yaml
+  - override /datamodule: default.yaml
   - override /callbacks: default.yaml
   - override /logger: wandb.yaml
 

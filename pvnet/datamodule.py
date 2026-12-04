@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader, Subset
 
 
 class PVNetDataModule(LightningDataModule):
-    """Base Datamodule which streams samples using a sampler from ocf-data-sampler."""
+    """Datamodule which creates samples using ocf-data-sampler."""
 
     def __init__(
         self,
@@ -24,7 +24,7 @@ class PVNetDataModule(LightningDataModule):
         seed: int | None = None,
         dataset_pickle_dir: str | None = None,
     ):
-        """Base Datamodule for streaming samples.
+        """Datamodule which creates samples using ocf-data-sampler.
 
         Args:
             configuration: Path to ocf-data-sampler configuration file.
