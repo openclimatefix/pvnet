@@ -4,6 +4,7 @@ import os
 import shutil
 
 import hydra
+import torch
 from lightning.pytorch import (
     Callback,
     LightningDataModule,
@@ -42,6 +43,46 @@ def resolve_monitor_loss(output_quantiles: list | None) -> str:
 OmegaConf.register_new_resolver("resolve_monitor_loss", resolve_monitor_loss)
 
 
+def save_best_model_as_safetensors(
+    config: DictConfig,
+    model: LightningModule,
+    ckpt_callbacks: list[ModelCheckpoint],
+    save_dir: str,
+    wandb_logger: WandbLogger,
+) -> None:
+    """Export the best checkpoint in the same format as `scripts/checkpoint_to_huggingface.py`.
+
+    Writes the safetensors weights, model config, minimised data config, full experiment config
+    and a model card to `{save_dir}/hf`.
+    """
+    # Use the best checkpoint from the monitored callback
+    best_paths = [cb.best_model_path for cb in ckpt_callbacks if cb.monitor and cb.best_model_path]
+    if not best_paths:
+        log.warning("No best checkpoint found - skipping safetensors export")
+        return
+    ckpt_path = best_paths[0]
+
+    log.info(f"Exporting {ckpt_path} to safetensors")
+    checkpoint = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    model.load_state_dict(state_dict=checkpoint["state_dict"])
+
+    model_config = OmegaConf.to_container(config.model, resolve=True)["model"]
+    experiment = wandb_logger.experiment
+    output_dir = f"{save_dir}/hf"
+
+    model.model.save_pretrained(
+        save_directory=output_dir,
+        model_config=model_config,
+        data_config_path=f"{save_dir}/{DATA_CONFIG_NAME}",
+        experiment_config_path=f"{save_dir}/{FULL_CONFIG_NAME}",
+        wandb_repo=f"{experiment.entity}/{experiment.project}",
+        wandb_ids=experiment.id,
+        card_template_path=config.get("card_template_path", None),
+        push_to_hub=False,
+    )
+    log.info(f"Saved safetensors model to {output_dir}")
+
+
 def train(config: DictConfig) -> None:
     """Contains training pipeline.
 
@@ -77,6 +118,8 @@ def train(config: DictConfig) -> None:
     # - only works if wandb logger and model checkpoint used
     # - this makes it easy to push the model to huggingface
     use_wandb_logger = False
+    ckpt_callbacks: list[ModelCheckpoint] = []
+    save_dir = None
     for logger in loggers:
         if isinstance(logger, WandbLogger):
             use_wandb_logger = True
@@ -119,3 +162,21 @@ def train(config: DictConfig) -> None:
     # Train the model completely
     trainer.fit(model=model, datamodule=datamodule, 
                 ckpt_path=config.ckpt_path if 'ckpt_path' in config else None)
+
+    # Optionally export the best checkpoint to safetensors format alongside the .ckpt files
+    if config.get("save_safetensors", False) and trainer.is_global_zero:
+        if save_dir is None:
+            log.warning(
+                "save_safetensors requires the wandb logger and a ModelCheckpoint callback - "
+                "skipping export"
+            )
+        else:
+            try:
+                save_best_model_as_safetensors(
+                    config, model, ckpt_callbacks, save_dir, wandb_logger
+                )
+            except Exception:
+                log.exception(
+                    "Failed to export safetensors model. The .ckpt files are still saved and can "
+                    "be converted with scripts/checkpoint_to_huggingface.py"
+                )
