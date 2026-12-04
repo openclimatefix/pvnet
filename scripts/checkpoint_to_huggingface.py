@@ -21,8 +21,8 @@ python checkpoint_to_huggingface.py "path/to/model/checkpoints" \
 import tempfile
 
 import typer
-import wandb
 
+import wandb
 from pvnet.load_model import get_model_from_checkpoints
 
 app = typer.Typer(pretty_exceptions_show_locals=False)
@@ -33,7 +33,7 @@ def push_to_huggingface(
     checkpoint_dir_paths: list[str] = typer.Argument(...,),
     huggingface_repo: str = typer.Option(..., "--huggingface-repo"),
     wandb_repo: str = typer.Option(..., "--wandb-repo"),
-    card_template_path: str = typer.Option(..., "--card-template-path"),
+    card_template_path: str | None = typer.Option(None, "--card-template-path"),
     wandb_ids: list[str] = typer.Option([], "--wandb-id"),
     val_best: bool = typer.Option(True),
     local_path: str = typer.Option(None, "--local-path"),
@@ -45,7 +45,8 @@ def push_to_huggingface(
         checkpoint_dir_paths: Path(s) of the checkpoint directory(ies)
         huggingface_repo: Name of the HuggingFace repo to push the model to
         wandb_repo: Name of the wandb repo which has training logs
-        card_template_path: Path to the model card template.
+        card_template_path: Path to the model card template. Required when pushing to the hub.
+            Optional otherwise - if not provided the empty PVNet template is used.
         wandb_ids: The wandb ID code(s) - if not filled out these are taken
         val_best: Use best model according to val loss, else last saved model
         local_path: Where to save the local copy of the model
@@ -53,6 +54,12 @@ def push_to_huggingface(
     """
 
     assert push_to_hub or local_path is not None
+
+    if push_to_hub and card_template_path is None:
+        raise typer.BadParameter(
+            "--card-template-path is required when pushing to the hub", 
+            param_hint="--card-template-path"
+        )
 
     is_ensemble = len(checkpoint_dir_paths) > 1
 
