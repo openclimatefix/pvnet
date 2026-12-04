@@ -214,3 +214,47 @@ def test_checkpoint_load(
     # Compare optimizer state which is stored at each step
     _assert_same_dict(ckpt0['optimizer_states'][-1], ckpt1['optimizer_states'][-1], desc="optimizer_states")
     
+
+
+def test_train_save_safetensors(
+    data_config_path,
+    trainer_cfg_cpu,
+    logger_cfg,
+    ckpt_cfg,
+    wandb_save_dir
+):
+    """Train with save_safetensors enabled and check the exported model can be loaded."""
+    from pvnet.models import BaseModel
+
+    wandb.finish()
+
+    cfg = DictConfig({
+        "seed": 42,
+        "datamodule": {
+            "_target_": "pvnet.datamodule.PVNetDataModule",
+            "train_periods": [[None, None]],
+            "val_periods": [[None, None]],
+            "configuration": str(data_config_path),
+            "batch_size": 2,
+            "num_workers": 0,
+            "prefetch_factor": None,
+        },
+        "model": build_lit_late_fusion_cfg(
+            interval_minutes=30,
+            include_time=False,
+        ),
+        "logger": logger_cfg,
+        "callbacks": ckpt_cfg,
+        "trainer": trainer_cfg_cpu,
+        "model_name": "test_model",
+        "ckpt_path": None,
+        "save_safetensors": True,
+    })
+
+    pvnet_train(cfg)
+
+    hf_dirs = list(Path(wandb_save_dir).parent.glob("*/hf"))
+    assert len(hf_dirs) == 1, f"expected one exported model directory, got {hf_dirs}"
+    assert (hf_dirs[0] / "model_weights.safetensors").exists()
+
+    _ = BaseModel.from_pretrained(model_id=str(hf_dirs[0]), revision=None)

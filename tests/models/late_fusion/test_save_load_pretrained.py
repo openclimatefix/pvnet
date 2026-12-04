@@ -52,3 +52,8 @@ def test_create_hugging_face_model_card():
 
     assert has_pvnet, f"The hugging face card created does not display the PVNet package version"
     assert has_ocf_data_sampler, f"The hugging face card created does not display the ocf-data-sampler package version"
+
+def test_create_hugging_face_model_card_default_template():
+    """No template path should fall back to the PVNet empty template."""
+    card = BaseModel.create_hugging_face_model_card(None, wandb_repo="test", wandb_ids="abc")
+    assert "https://wandb.ai/test/runs/abc" in card.content
