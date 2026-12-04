@@ -14,7 +14,7 @@ from torch.utils.data import default_collate
 from pvnet.models.base_model import BaseModel
 from pvnet.optimizers import AbstractOptimizer
 from pvnet.training.plots import plot_sample_forecasts, wandb_line_plot
-from pvnet.training.utils import validate_batch_against_config
+from pvnet.training.utils import validate_batch_for_model
 
 
 class PVNetLightningModule(pl.LightningModule):
@@ -187,7 +187,7 @@ class PVNetLightningModule(pl.LightningModule):
 
             # Batch validation check only during sanity check phase - use first batch
             if self.trainer.sanity_checking and plot_num == 0:
-                validate_batch_against_config(batch=batch, model=self.model)
+                validate_batch_for_model(batch=batch, model=self.model)
 
             # Save example forecast plots via logger
             if self.logger:

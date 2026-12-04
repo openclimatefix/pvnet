@@ -1,23 +1,40 @@
 """Tests for model and trainer configuration validation utilities."""
 
+import re
+
 import pytest
 import torch
 
-from pvnet.training.utils import validate_batch_against_config, validate_gpu_config
+from pvnet.training.utils import validate_batch_for_model, validate_gpu_config
 
 
-def test_validate_batch_against_config(batch, late_fusion_model):
+def test_validate_batch_for_model(batch, late_fusion_model):
     """Test batch validation utility function."""
     # This should pass as full uk_batch is valid
-    validate_batch_against_config(batch=batch, model=late_fusion_model)
+    validate_batch_for_model(batch=batch, model=late_fusion_model)
 
 
-def test_validate_batch_against_config_raises_error(late_fusion_model):
+def test_validate_batch_for_model_raises_error(late_fusion_model):
     """Test that the validation raises an error for a mismatched batch."""
     # Create batch that is missing required NWP data
     minimal_batch = {"generation_target": torch.randn(2, 16)}
     with pytest.raises(ValueError, match="Model uses NWP data but 'nwp' missing from batch."):
-        validate_batch_against_config(batch=minimal_batch, model=late_fusion_model)
+        validate_batch_for_model(batch=minimal_batch, model=late_fusion_model)
+
+
+def test_validate_batch_for_model_raises_for_nwp_image_size(batch, late_fusion_model):
+    """Test that an NWP image size mismatch is caught and reported with the full shape."""
+    source, nwp_tensor = next(iter(batch["nwp"].items()))
+    _, seq, ch, y, x = nwp_tensor.shape
+    # Drop the last x column so only the image width is wrong
+    cropped_batch = {**batch, "nwp": {**batch["nwp"], source: nwp_tensor[..., :-1]}}
+
+    expected_message = (
+        f"batch['nwp']['{source}'] shape mismatch: expected (time, channel, y, x) = "
+        f"{(seq, ch, y, x)}, got {(seq, ch, y, x - 1)}"
+    )
+    with pytest.raises(ValueError, match=re.escape(expected_message)):
+        validate_batch_for_model(batch=cropped_batch, model=late_fusion_model)
 
 
 @pytest.mark.parametrize(
@@ -104,8 +121,8 @@ def test_validate_batch_longer_sequence(batch, late_fusion_model):
         "solar_elevation": torch.randn(1, exp_len + 1),
     }
 
-    with pytest.raises(ValueError, match="solar_azimuth sequence mismatch"):
-        validate_batch_against_config(batch=longer_batch, model=late_fusion_model)
+    with pytest.raises(ValueError, match=r"batch\['solar_azimuth'\] shape mismatch"):
+        validate_batch_for_model(batch=longer_batch, model=late_fusion_model)
 
 
 def test_validate_batch_against_shorter_sequence(late_fusion_model):
@@ -126,5 +143,5 @@ def test_validate_batch_against_shorter_sequence(late_fusion_model):
         ),
     }
     
-    with pytest.raises(ValueError, match="Sat sequence mismatch"):
-        validate_batch_against_config(batch=short_batch, model=late_fusion_model)
+    with pytest.raises(ValueError, match=r"batch\['satellite'\] shape mismatch"):
+        validate_batch_for_model(batch=short_batch, model=late_fusion_model)

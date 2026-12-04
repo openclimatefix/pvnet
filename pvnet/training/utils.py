@@ -11,6 +11,7 @@ from omegaconf import DictConfig, ListConfig, OmegaConf
 
 if TYPE_CHECKING:
     from pvnet.models.base_model import BaseModel
+    from pvnet.models.late_fusion.spatiotemporal_encoders import SpatiotemporalEncoder
 
 logger = logging.getLogger(__name__)
 
@@ -86,53 +87,67 @@ def print_config(
     rich.print(tree)
 
 
-def validate_batch_against_config(
+def _check_spatiotemporal_input(
+    name: str,
+    tensor: torch.Tensor,
+    enc: "SpatiotemporalEncoder",
+    add_location_channel: bool,
+) -> None:
+    """Check a (batch, time, channel, y, x) input matches its spatiotemporal encoder."""
+    expected = (
+        enc.sequence_length,
+        enc.in_channels - int(add_location_channel),
+        enc.image_size_pixels,
+        enc.image_size_pixels,
+    )
+    actual = tuple(tensor.shape[1:])
+    if actual != expected:
+        raise ValueError(
+            f"{name} shape mismatch: expected (time, channel, y, x) = {expected}, got {actual}"
+        )
+
+
+def _check_input_shape(batch: dict, key: str, expected: tuple[int, ...]) -> None:
+    """Check `batch[key]` exists and its shape after the batch dimension is `expected`."""
+    if key not in batch:
+        raise ValueError(f"Model uses '{key}' but it is missing from batch.")
+    actual = tuple(batch[key].shape[1:])
+    if actual != expected:
+        raise ValueError(f"batch['{key}'] shape mismatch: expected {expected}, got {actual}")
+
+
+def validate_batch_for_model(
     batch: dict,
     model: "BaseModel",
 ) -> None:
-    """Validates tensor shapes in batch against model configuration."""
+    """Check the batch has every input the model uses, with shapes the model expects."""
     logger.info("Performing batch shape validation against model config...")
 
-    # NWP validation
     if model.nwp_encoders is not None:
-        if (nwp_dict := batch.get("nwp")) is None:
+        if "nwp" not in batch:
             raise ValueError("Model uses NWP data but 'nwp' missing from batch.")
 
         for source, enc in model.nwp_encoders.items():
-            if (nwp_tensor := nwp_dict.get(source)) is None:
+            if source not in batch["nwp"]:
                 raise ValueError(f"NWP source '{source}' missing from batch['nwp'].")
 
-            exp_ch = enc.in_channels - int(model.add_location_channel)
-            _, actual_seq, actual_ch, h, w = nwp_tensor.shape
+            _check_spatiotemporal_input(
+                f"batch['nwp']['{source}']",
+                batch["nwp"][source],
+                enc,
+                model.add_location_channel,
+            )
 
-            if (actual_seq != enc.sequence_length or actual_ch != exp_ch or 
-                h != enc.image_size_pixels or w != enc.image_size_pixels):
-                msg = (
-                    f"NWP.{source} mismatch: Exp {enc.sequence_length}seq, {exp_ch}ch. "
-                    f"Got {actual_seq}seq, {actual_ch}ch"
-                )
-                raise ValueError(msg)
-
-    # Satellite validation
     if model.sat_encoder is not None:
-        if (sat_data := batch.get("satellite")) is None:
+        if "satellite" not in batch:
             raise ValueError("Model uses sat data but 'satellite' missing from batch.")
 
-        enc = model.sat_encoder
-        exp_ch = enc.in_channels - int(model.add_location_channel)
-        _, actual_seq, actual_ch, h, w = sat_data.shape
-
-        if actual_ch != exp_ch or h != enc.image_size_pixels or w != enc.image_size_pixels:
-            msg = (
-                f"Sat mismatch: Exp {exp_ch}ch, {enc.image_size_pixels}px. "
-                f"Got {actual_ch}ch, {h}x{w}px"
-            )
-            raise ValueError(msg)
-
-        if actual_seq != enc.sequence_length:
-            raise ValueError(
-                f"Sat sequence mismatch: exp {enc.sequence_length}, got {actual_seq}"
-            )
+        _check_spatiotemporal_input(
+            "batch['satellite']",
+            batch["satellite"],
+            model.sat_encoder,
+            model.add_location_channel,
+        )
 
     for enc, keys in (
         (model.generation_encoder, ("generation_input",)),
@@ -143,34 +158,14 @@ def validate_batch_against_config(
             continue
 
         for key in keys:
-            if (data := batch.get(key)) is None:
-                raise ValueError(f"Model uses '{key}' but it is missing from batch.")
-
-            actual_seq = data.shape[1]
-
-            if actual_seq != enc.sequence_length:
-                raise ValueError(
-                    f"{key} sequence mismatch: exp {enc.sequence_length}, got {actual_seq}"
-                )
+            _check_input_shape(batch, key, (enc.sequence_length,))
 
     if model.t0_embedding_features is not None:
-        if (t0_embedding := batch.get("t0_embedding")) is None:
-            raise ValueError("Model uses 't0_embedding' but it is missing from batch.")
+        _check_input_shape(batch, "t0_embedding", (model.t0_embedding_features,))
 
-        if t0_embedding.shape[1] != model.t0_embedding_features:
-            raise ValueError(
-                f"t0_embedding features mismatch: exp {model.t0_embedding_features}, "
-                f"got {t0_embedding.shape[1]}"
-            )
-
-    key = "generation_target"
-    if key in batch:
-        expected_shape = (batch[key].shape[0], model.output_sequence_length)
-        actual_shape = tuple(batch[key].shape)
-        if actual_shape != expected_shape:
-            raise ValueError(
-                f"{key} shape mismatch: expected {expected_shape}, got {actual_shape}"
-            )
+    # The target is absent at inference time
+    if "generation_target" in batch:
+        _check_input_shape(batch, "generation_target", (model.output_sequence_length,))
 
     logger.info("Batch shape validation successful.")
 
