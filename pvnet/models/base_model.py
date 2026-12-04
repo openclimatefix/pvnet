@@ -255,7 +255,7 @@ class HuggingfaceMixin:
         data_config_path: str,
         wandb_repo: str,
         wandb_ids: list[str] | str,
-        card_template_path: str,
+        card_template_path: str | None = None,
         datamodule_config_path: str | None = None,
         experiment_config_path: str | None = None,
         hf_repo_id: str | None = None,
@@ -282,9 +282,13 @@ class HuggingfaceMixin:
             push_to_hub (`bool`, *optional*, defaults to `False`):
                 Whether or not to push your model to the HuggingFace Hub after saving it.
 
-            card_template_path: Path to the HuggingFace model card template. Defaults to card in
-                PVNet library if set to None.
+            card_template_path: Path to the HuggingFace model card template. Required if
+                `push_to_hub=True`. Otherwise defaults to the empty template in the PVNet library
+                if set to None.
         """
+
+        if push_to_hub and card_template_path is None:
+            raise ValueError("card_template_path is required when pushing to the hub")
 
         save_directory = Path(save_directory)
         save_directory.mkdir(parents=True, exist_ok=True)
@@ -345,7 +349,7 @@ class HuggingfaceMixin:
 
     @staticmethod
     def create_hugging_face_model_card(
-        card_template_path: str,
+        card_template_path: str | None,
         wandb_repo: str,
         wandb_ids: list[str] | str,
     ) -> ModelCard:
@@ -353,13 +357,20 @@ class HuggingfaceMixin:
         Creates Hugging Face model card
 
         Args:
-            card_template_path: Path to the HuggingFace model card template
+            card_template_path: Path to the HuggingFace model card template. If None, the empty
+                template shipped with PVNet is used (or the HuggingFace default if not found).
             wandb_repo: Identifier of the repo on wandb.
             wandb_ids: Identifier(s) of the model on wandb.
 
         Returns:
             card: ModelCard - Hugging Face model card object
         """
+
+        if card_template_path is None:
+            default_template = (
+                Path(__file__).parent.parent / "model_cards" / "empty_model_card_template.md"
+            )
+            card_template_path = str(default_template) if default_template.exists() else None
 
         # Creating and saving model card.
         card_data = ModelCardData(language="en", license="mit", library_name="pytorch")

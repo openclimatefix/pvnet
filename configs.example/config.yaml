@@ -26,4 +26,8 @@ work_dir: ${hydra:runtime.cwd}
 
 model_name: "default"
 ckpt_path: null
+# Export the best checkpoint to safetensors in <checkpoint_dir>/hf at the end of training
+save_safetensors: false
+# Optional model card template for the export (defaults to pvnet/model_cards/empty_model_card_template.md)
+card_template_path: null
 seed: 2727831
