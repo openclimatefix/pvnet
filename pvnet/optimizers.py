@@ -128,7 +128,7 @@ class EmbAdamWReduceLROnPlateau(AbstractOptimizer):
             {"params": decay, "weight_decay": self.weight_decay},
             {"params": no_decay, "weight_decay": 0.0},
         ]
-        monitor = "quantile_loss/val" if model.use_quantile_regression else "MAE/val"
+        monitor = "quantile_loss/val"
         opt = torch.optim.AdamW(optim_groups, lr=self.lr, **self.opt_kwargs)
         sch = torch.optim.lr_scheduler.ReduceLROnPlateau(
             opt,
@@ -178,7 +178,7 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
 
         remaining_params = [p for k, p in remaining_params.items()]
         group_args += [{"params": remaining_params}]
-        monitor = "quantile_loss/val" if model.use_quantile_regression else "MAE/val"
+        monitor = "quantile_loss/val"
         opt = torch.optim.AdamW(group_args, lr=self.lr["default"], **self.opt_kwargs)
         sch = torch.optim.lr_scheduler.ReduceLROnPlateau(
             opt,
@@ -197,7 +197,7 @@ class AdamWReduceLROnPlateau(AbstractOptimizer):
         if isinstance(self.lr, dict):
             return self._call_multi(model)
         else:
-            monitor = "quantile_loss/val" if model.use_quantile_regression else "MAE/val"
+            monitor = "quantile_loss/val"
             opt = torch.optim.AdamW(model.parameters(), lr=self.lr, **self.opt_kwargs)
             sch = torch.optim.lr_scheduler.ReduceLROnPlateau(
                 opt,

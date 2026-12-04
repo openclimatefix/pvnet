@@ -12,7 +12,7 @@ import torch
 from omegaconf import DictConfig
 
 from pvnet.training import train
-from pvnet.utils import print_config, run_config_utilities, validate_gpu_config
+from pvnet.training.utils import print_config, run_config_utilities, validate_gpu_config
 
 logging.basicConfig(stream=sys.stdout, level=logging.ERROR)
 
