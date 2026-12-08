@@ -85,7 +85,8 @@ Update the following before training:
     - Keep one encoder per data source, with `nwp_encoders` keyed by the same names as the NWP
       sources.
     - Set each encoder's `sequence_length` to the number of time steps in that source's window, and
-      `in_channels` and `image_size_pixels` to its channel count and image size.
+      `in_channels`, `image_width_pixels` and `image_height_pixels` to its channel count and image
+      size.
     - Set `output_sequence_length` to the number of steps in the generation target window.
     - Set `t0_embedding_features` to match the configured `t0_embedding`.
     - Set `location_id_mapping` to map each location ID in your locations CSV to an embedding index.

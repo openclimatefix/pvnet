@@ -1,3 +1,7 @@
+import torch
+import torch.nn.functional as F
+
+
 def test_model_forward(late_fusion_model, batch):
     y = late_fusion_model(batch)
 
@@ -13,7 +17,8 @@ def test_model_forward_generation_history(late_fusion_model_generation_history, 
 
 
 def test_model_backward(late_fusion_model, batch):
-    y = late_fusion_model(batch)
-
-    # Backwards on sum drives sum to zero
-    y.sum().backward()
+    y_hat = late_fusion_model(batch)
+    # Calculate a loss and backward to check gradients flow through the model
+    loss = F.l1_loss(y_hat, torch.zeros_like(y_hat))
+    loss.backward()
+    assert all(p.grad is not None for p in late_fusion_model.parameters())

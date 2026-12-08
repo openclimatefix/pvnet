@@ -42,8 +42,10 @@ class ResidualLinearBlock(nn.Module):
     def __init__(
         self,
         in_features: int,
-        n_layers: int = 2,
-        dropout_frac: float = 0.0,
+        *,
+        n_layers: int,
+        batch_norm: bool,
+        dropout_frac: float,
     ):
         """Residual block of 'full pre-activation' similar to the block in figure 4(e) of [1].
 
@@ -53,15 +55,18 @@ class ResidualLinearBlock(nn.Module):
         Args:
             in_features: Number of input features.
             n_layers: Number of layers in residual pathway.
+            batch_norm: Whether to use batchnorm
             dropout_frac: Probability of an element to be zeroed.
         """
         super().__init__()
 
         layers = []
         for _ in range(n_layers):
+            if batch_norm:
+                layers.append(nn.BatchNorm1d(in_features))
+            if dropout_frac > 0:
+                layers.append(nn.Dropout(p=dropout_frac))
             layers += [
-                nn.BatchNorm1d(in_features),
-                nn.Dropout(p=dropout_frac),
                 nn.LeakyReLU(),
                 nn.Linear(
                     in_features=in_features,
@@ -69,18 +74,18 @@ class ResidualLinearBlock(nn.Module):
                 ),
             ]
 
-        self.model = nn.Sequential(*layers)
+        self.layers = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run model forward"""
-        return self.model(x) + x
+        return self.layers(x) + x
 
 
 class ResidualLinearNetwork(OutputNetwork):
     """Fully connected deep network based on ResNet architecture.
 
-    It uses LeakyReLU activations internally, and batchnorm in the residual branches. The residual
-    blocks are implemented based on the best performing block in [1].
+    It uses LeakyReLU activations internally, and optional batchnorm in the residual branches. The
+    residual blocks are implemented based on the best performing block in [1].
 
     Sources:
         [1] https://arxiv.org/pdf/1603.05027.pdf
@@ -90,9 +95,11 @@ class ResidualLinearNetwork(OutputNetwork):
         self,
         in_features: int,
         out_features: int,
+        *,
         fc_hidden_features: int = 128,
         n_res_blocks: int = 4,
-        res_block_layers: int = 2,
+        n_res_block_layers: int = 2,
+        batch_norm: bool = True,
         dropout_frac: float = 0.0,
     ):
         """Fully connected deep network based on ResNet architecture.
@@ -102,30 +109,32 @@ class ResidualLinearNetwork(OutputNetwork):
             out_features: Number of output features.
             fc_hidden_features: Number of features in middle hidden layers.
             n_res_blocks: Number of residual blocks to use.
-            res_block_layers: Number of fully-connected layers used in each residual block.
+            n_res_block_layers: Number of fully-connected layers used in each residual block.
+            batch_norm: Whether to include batch normalisation.
             dropout_frac: Probability of an element to be zeroed in the residual pathways.
         """
         super().__init__(in_features, out_features)
 
-        model = [nn.Linear(in_features=in_features, out_features=fc_hidden_features)]
+        layers = [nn.Linear(in_features=in_features, out_features=fc_hidden_features)]
 
-        for i in range(n_res_blocks):
-            model += [
+        for _ in range(n_res_blocks):
+            layers.append(
                 ResidualLinearBlock(
                     in_features=fc_hidden_features,
-                    n_layers=res_block_layers,
+                    n_layers=n_res_block_layers,
+                    batch_norm=batch_norm,
                     dropout_frac=dropout_frac,
                 )
-            ]
+            )
 
-        model += [
+        layers += [
             nn.LeakyReLU(),
             nn.Linear(in_features=fc_hidden_features, out_features=out_features),
             nn.LeakyReLU(negative_slope=0.01),
         ]
 
-        self.model = nn.Sequential(*model)
+        self.layers = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run model forward"""
-        return self.model(x)
+        return self.layers(x)

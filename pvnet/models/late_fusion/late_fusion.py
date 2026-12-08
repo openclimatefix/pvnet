@@ -15,7 +15,14 @@ from pvnet.models.late_fusion.time_series_encoders import TimeSeriesEncoder
 class LocationChannelEmbedding(nn.Module):
     """An embedding layer which concatenates an ID embedding as a new channel onto 4D inputs."""
 
-    def __init__(self, num_embeddings: int, sequence_length: int, image_size_pixels: int, **kwargs):
+    def __init__(
+        self,
+        num_embeddings: int,
+        sequence_length: int,
+        image_width_pixels: int,
+        image_height_pixels: int,
+        **kwargs,
+    ):
         """An embedding layer which concatenates an ID embedding as a new channel onto 4D inputs.
 
         The embedding is a single 2D image and is appended as a new channel at each time step of
@@ -24,22 +31,24 @@ class LocationChannelEmbedding(nn.Module):
         Args:
             num_embeddings: Size of the dictionary of embeddings
             sequence_length: The time sequence length of the data.
-            image_size_pixels: The spatial size of the image. Assumed square.
+            image_width_pixels: The size of the image's x dimension.
+            image_height_pixels: The size of the image's y dimension.
             **kwargs: See `torch.nn.Embedding` for more possible arguments.
         """
         super().__init__()
-        self.image_size_pixels = image_size_pixels
+        self.image_width_pixels = image_width_pixels
+        self.image_height_pixels = image_height_pixels
         self.sequence_length = sequence_length
         self._embed = nn.Embedding(
             num_embeddings=num_embeddings,
-            embedding_dim=image_size_pixels * image_size_pixels,
+            embedding_dim=image_width_pixels * image_height_pixels,
             **kwargs,
         )
 
     def forward(self, x: torch.Tensor, location_ids: torch.Tensor) -> torch.Tensor:
         """Append ID embedding to image"""
         emb = self._embed(location_ids)
-        emb = emb.reshape((-1, 1, 1, self.image_size_pixels, self.image_size_pixels))
+        emb = emb.reshape((-1, 1, 1, self.image_width_pixels, self.image_height_pixels))
         emb = emb.repeat(1, self.sequence_length, 1, 1, 1)
         return torch.cat((x, emb), dim=2)
 
@@ -145,7 +154,8 @@ class LateFusionModel(BaseModel):
                 self.sat_location_channel = LocationChannelEmbedding(
                     num_embeddings,
                     self.sat_encoder.sequence_length,
-                    self.sat_encoder.image_size_pixels,
+                    self.sat_encoder.image_width_pixels,
+                    self.sat_encoder.image_height_pixels,
                 )
 
             fusion_input_features += self.sat_encoder.out_features
@@ -167,7 +177,8 @@ class LateFusionModel(BaseModel):
                     self.nwp_location_channels[nwp_source] = LocationChannelEmbedding(
                         num_embeddings,
                         self.nwp_encoders[nwp_source].sequence_length,
-                        self.nwp_encoders[nwp_source].image_size_pixels,
+                        self.nwp_encoders[nwp_source].image_width_pixels,
+                        self.nwp_encoders[nwp_source].image_height_pixels,
                     )
 
                 fusion_input_features += self.nwp_encoders[nwp_source].out_features

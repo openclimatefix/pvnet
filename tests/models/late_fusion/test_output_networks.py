@@ -1,5 +1,6 @@
 import pytest
 import torch
+import torch.nn.functional as F
 
 from pvnet.models.late_fusion.output_networks import ResidualLinearNetwork
 
@@ -27,9 +28,11 @@ def _test_model_forward(batch, model_class, model_kwargs):
 
 def _test_model_backward(batch, model_class, model_kwargs):
     model = model_class(**model_kwargs)
-    y = model(batch)
-    # Backwards on sum drives sum to zero
-    y.sum().backward()
+    y_hat = model(batch)
+    # Calculate a loss and backward to check gradients flow through the model
+    loss = F.l1_loss(y_hat, torch.zeros_like(y_hat))
+    loss.backward()
+    assert all(p.grad is not None for p in model.parameters())
 
 
 # Test model forward on all models

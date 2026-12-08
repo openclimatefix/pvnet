@@ -228,7 +228,8 @@ def encoder_model_kwargs() -> dict:
     # Used to test encoder model on satellite data
     return {
         "sequence_length": 7,  # 30 minutes of 5 minutely satellite data = 7 time steps
-        "image_size_pixels": 24,
+        "image_width_pixels": 24,
+        "image_height_pixels": 24,
         "in_channels": 11,
         "out_features": 128,
     }
@@ -243,9 +244,10 @@ def raw_late_fusion_model_kwargs() -> dict:
             "sequence_length": 7,
             "in_channels": 11,
             "out_features": 128,
-            "number_of_conv3d_layers": 6,
-            "conv3d_channels": 32,
-            "image_size_pixels": 24,
+            "n_conv_layers": 6,
+            "hidden_channels": 32,
+            "image_width_pixels": 24,
+            "image_height_pixels": 24,
         },
         "nwp_encoders": {
             "ukv": {
@@ -254,9 +256,10 @@ def raw_late_fusion_model_kwargs() -> dict:
                 "sequence_length": 11,
                 "in_channels": 4,
                 "out_features": 128,
-                "number_of_conv3d_layers": 6,
-                "conv3d_channels": 32,
-                "image_size_pixels": 24,
+                "n_conv_layers": 6,
+                "hidden_channels": 32,
+                "image_width_pixels": 24,
+                "image_height_pixels": 24,
             },
             "ecmwf": {
                 "_target_": "pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder",
@@ -264,10 +267,11 @@ def raw_late_fusion_model_kwargs() -> dict:
                 "sequence_length": 11,
                 "in_channels": 3,
                 "out_features": 128,
-                "number_of_conv3d_layers": 2,
+                "n_conv_layers": 2,
                 "stride": [1,2,2],
-                "conv3d_channels": 32,
-                "image_size_pixels": 12,
+                "hidden_channels": 32,
+                "image_width_pixels": 12,
+                "image_height_pixels": 12,
             },
         },
         
@@ -277,7 +281,7 @@ def raw_late_fusion_model_kwargs() -> dict:
             "_partial_": True,
             "fc_hidden_features": 128,
             "n_res_blocks": 6,
-            "res_block_layers": 2,
+            "n_res_block_layers": 2,
             "dropout_frac": 0.0,
         },
         "location_id_mapping": {str(i): i for i in range(318)},
@@ -320,7 +324,7 @@ def raw_late_fusion_model_kwargs_generation_history() -> dict:
             "_partial_": True,
             "fc_hidden_features": 128,
             "n_res_blocks": 6,
-            "res_block_layers": 2,
+            "n_res_block_layers": 2,
             "dropout_frac": 0.0,
         },
         "location_id_mapping": None,

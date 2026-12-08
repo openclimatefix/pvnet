@@ -25,13 +25,13 @@ def test_validate_batch_for_model_raises_error(late_fusion_model):
 def test_validate_batch_for_model_raises_for_nwp_image_size(batch, late_fusion_model):
     """Test that an NWP image size mismatch is caught and reported with the full shape."""
     source, nwp_tensor = next(iter(batch["nwp"].items()))
-    _, seq, ch, y, x = nwp_tensor.shape
-    # Drop the last x column so only the image width is wrong
+    _, seq, ch, x, y = nwp_tensor.shape
+    # Drop the last y row so only the image height is wrong
     cropped_batch = {**batch, "nwp": {**batch["nwp"], source: nwp_tensor[..., :-1]}}
 
     expected_message = (
-        f"batch['nwp']['{source}'] shape mismatch: expected (time, channel, y, x) = "
-        f"{(seq, ch, y, x)}, got {(seq, ch, y, x - 1)}"
+        f"batch['nwp']['{source}'] shape mismatch: expected (time, channel, x, y) = "
+        f"{(seq, ch, x, y)}, got {(seq, ch, x, y - 1)}"
     )
     with pytest.raises(ValueError, match=re.escape(expected_message)):
         validate_batch_for_model(batch=cropped_batch, model=late_fusion_model)
@@ -111,8 +111,8 @@ def test_validate_batch_longer_sequence(batch, late_fusion_model):
             1,
             enc.sequence_length,
             actual_ch,
-            enc.image_size_pixels,
-            enc.image_size_pixels,
+            enc.image_width_pixels,
+            enc.image_height_pixels,
         ),
         "nwp": batch["nwp"],
         "generation_input": batch["generation_input"],
@@ -138,8 +138,8 @@ def test_validate_batch_against_shorter_sequence(late_fusion_model):
             1, 
             1,
             actual_ch, 
-            enc.image_size_pixels, 
-            enc.image_size_pixels
+            enc.image_width_pixels,
+            enc.image_height_pixels
         ),
     }
     

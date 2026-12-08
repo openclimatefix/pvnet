@@ -86,7 +86,7 @@ def build_lit_late_fusion_cfg() -> dict:
                 "_partial_": True,
                 "fc_hidden_features": 128,
                 "n_res_blocks": 6,
-                "res_block_layers": 2,
+                "n_res_block_layers": 2,
                 "dropout_frac": 0.0,
             },
             "location_id_mapping": None,

@@ -93,17 +93,17 @@ def _check_spatiotemporal_input(
     enc: "SpatiotemporalEncoder",
     add_location_channel: bool,
 ) -> None:
-    """Check a (batch, time, channel, y, x) input matches its spatiotemporal encoder."""
+    """Check a (batch, time, channel, x, y) input matches its spatiotemporal encoder."""
     expected = (
         enc.sequence_length,
         enc.in_channels - int(add_location_channel),
-        enc.image_size_pixels,
-        enc.image_size_pixels,
+        enc.image_width_pixels,
+        enc.image_height_pixels,
     )
     actual = tuple(tensor.shape[1:])
     if actual != expected:
         raise ValueError(
-            f"{name} shape mismatch: expected (time, channel, y, x) = {expected}, got {actual}"
+            f"{name} shape mismatch: expected (time, channel, x, y) = {expected}, got {actual}"
         )
 
 

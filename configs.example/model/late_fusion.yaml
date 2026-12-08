@@ -8,7 +8,7 @@ model:
     _partial_: True
     fc_hidden_features: 128
     n_res_blocks: 6
-    res_block_layers: 2
+    n_res_block_layers: 2
     dropout_frac: 0.0
 
   # Number of time steps in the generation target window of the data config
@@ -23,9 +23,10 @@ model:
     sequence_length: 7
     in_channels: 11
     out_features: 256
-    number_of_conv3d_layers: 6
-    conv3d_channels: 32
-    image_size_pixels: 24
+    n_conv_layers: 6
+    hidden_channels: 32
+    image_width_pixels: 24
+    image_height_pixels: 24
 
   nwp_encoders:
     ukv:
@@ -35,9 +36,10 @@ model:
       sequence_length: 11
       in_channels: 6
       out_features: 256
-      number_of_conv3d_layers: 6
-      conv3d_channels: 32
-      image_size_pixels: 24
+      n_conv_layers: 6
+      hidden_channels: 32
+      image_width_pixels: 24
+      image_height_pixels: 24
     ecmwf:
       _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
       _partial_: True
@@ -45,9 +47,10 @@ model:
       sequence_length: 11
       in_channels: 11
       out_features: 256
-      number_of_conv3d_layers: 4
-      conv3d_channels: 32
-      image_size_pixels: 12
+      n_conv_layers: 4
+      hidden_channels: 32
+      image_width_pixels: 12
+      image_height_pixels: 12
 
   generation_encoder:
     _target_: pvnet.models.late_fusion.time_series_encoders.FlattenEncoder
