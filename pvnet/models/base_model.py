@@ -155,22 +155,14 @@ class HuggingfaceMixin:
     ) -> "BaseModel":
         """Load Pytorch pretrained weights and return the loaded model."""
 
-        if os.path.isdir(model_id):
-            logger.info("Loading model from local directory")
-            model_file = f"{model_id}/{PYTORCH_WEIGHTS_NAME}"
-            config_file = f"{model_id}/{MODEL_CONFIG_NAME}"
-        else:
-            logger.info("Loading model from huggingface repo")
-            model_file, config_file = download_from_hf(
-                repo_id=model_id,
-                filename=[PYTORCH_WEIGHTS_NAME, MODEL_CONFIG_NAME],
-                revision=revision,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                max_retries=5,
-                wait_time=10,
-                token=token,
-            )
+        model_file, config_file = cls.get_model_files(
+            model_id,
+            revision,
+            [PYTORCH_WEIGHTS_NAME, MODEL_CONFIG_NAME],
+            cache_dir=cache_dir,
+            force_download=force_download,
+            token=token,
+        )
 
         with open(config_file, "r") as f:
             model = hydra.utils.instantiate(yaml.safe_load(f))
@@ -182,32 +174,41 @@ class HuggingfaceMixin:
         return model
 
     @classmethod
-    def get_data_config(
+    def get_model_files(
         cls,
         model_id: str,
         revision: str,
+        filenames: list[str],
         cache_dir: str | None = None,
         force_download: bool = False,
         token: bool | str | None = None,
-    ) -> str:
-        """Load data config file."""
-        if os.path.isdir(model_id):
-            logger.info("Loading data config from local directory")
-            data_config_file = os.path.join(model_id, DATA_CONFIG_NAME)
-        else:
-            logger.info("Loading data config from huggingface repo")
-            data_config_file = download_from_hf(
-                repo_id=model_id,
-                filename=DATA_CONFIG_NAME,
-                revision=revision,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                max_retries=5,
-                wait_time=10,
-                token=token,
-            )
+    ) -> list[str]:
+        """Get local paths to files saved with a model, downloading them if needed.
 
-        return data_config_file
+        Args:
+            model_id: A local model directory, or a HuggingFace repo ID.
+            revision: The HuggingFace revision. Unused for a local directory.
+            filenames: Names of the files to get, such as `DATA_CONFIG_NAME` or `LOCATIONS_NAME`.
+            cache_dir: HuggingFace cache directory.
+            force_download: Whether to force a new download.
+            token: HuggingFace authentication token. See `download_from_hf`.
+
+        Returns:
+            The local paths of the files, in the same order as `filenames`.
+        """
+        if os.path.isdir(model_id):
+            return [os.path.join(model_id, filename) for filename in filenames]
+
+        return download_from_hf(
+            repo_id=model_id,
+            filename=filenames,
+            revision=revision,
+            cache_dir=cache_dir,
+            force_download=force_download,
+            max_retries=5,
+            wait_time=10,
+            token=token,
+        )
 
     def _save_model_weights(self, save_directory: str) -> None:
         """Save weights from a Pytorch model to a local directory."""

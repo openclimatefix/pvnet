@@ -3,17 +3,19 @@
 import lightning.pytorch as pl
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import torch
 import torch.nn.functional as F
 import wandb
-import xarray as xr
 from ocf_data_sampler.datasets import TensorBatch
 from torch.utils.data import default_collate
 
 from pvnet.models.base_model import BaseModel
 from pvnet.optimizers import AbstractOptimizer
-from pvnet.training.plots import plot_sample_forecasts, wandb_line_plot
+from pvnet.training.plots import (
+    plot_sample_forecasts,
+    wandb_line_plot,
+    wandb_quantile_quantile_plot,
+)
 from pvnet.training.utils import validate_batch_for_model
 
 
@@ -24,20 +26,17 @@ class PVNetLightningModule(pl.LightningModule):
         self,
         model: BaseModel,
         optimizer: AbstractOptimizer,
-        save_all_validation_results: bool = False,
     ):
         """Lightning module for training PVNet models
 
         Args:
             model: The PVNet model
             optimizer: Optimizer
-            save_all_validation_results: Whether to save all the validation predictions to wandb
         """
         super().__init__()
 
         self.model = model
         self._optimizer = optimizer
-        self.save_all_validation_results = save_all_validation_results
 
         # Model must have lr to allow tuning
         # This setting is only used when lr is tuned with callback
@@ -138,34 +137,17 @@ class PVNetLightningModule(pl.LightningModule):
         return mae_each_step, mse_each_step
 
     def _store_val_predictions(self, batch: TensorBatch, y_hat: torch.Tensor) -> None:
-        """Internally store the validation predictions"""
-
-        y = batch["generation_target"].cpu().numpy()
-        # .float() as numpy has no bfloat16 dtype
-        # Fails under precision="bf16-mixed"
-        y_hat = y_hat.float().cpu().numpy()
-        ids = np.array(batch["location_id"])
-        init_times_utc = pd.to_datetime(batch["t0"].cpu().numpy(), unit="s")
-
-        p_levels = self.model.output_quantiles
-
-        ds_preds_batch = xr.Dataset(
-            data_vars={
-                "y_hat": (["sample_num", "forecast_step", "p_level"], y_hat),
-                "y": (["sample_num", "forecast_step"], y),
-            },
-            coords={
-                "ids": ("sample_num", ids),
-                "init_times_utc": ("sample_num", init_times_utc),
-                "p_level": p_levels,
-            },
-        )
-        self.all_val_results.append(ds_preds_batch)
+        """Internally store the validation targets and predictions"""
+        # Shape: [batch_size, forecast_step]
+        self._val_y.append(batch["generation_target"].cpu().numpy())
+        # Shape: [batch_size, forecast_step, num_quantiles]
+        self._val_y_hat.append(y_hat.cpu().numpy())
 
     def on_validation_epoch_start(self):
         """Run at start of val period"""
         # Set up stores which we will fill during validation
-        self.all_val_results: list[xr.Dataset] = []
+        self._val_y: list[np.ndarray] = []
+        self._val_y_hat: list[np.ndarray] = []
         self._val_horizon_maes: list[np.array] = []
         self._val_quantiles: list[np.array] = []
 
@@ -241,43 +223,35 @@ class PVNetLightningModule(pl.LightningModule):
     def on_validation_epoch_end(self) -> None:
         """Run on epoch end"""
 
-        ds_val_results = xr.concat(self.all_val_results, dim="sample_num")
-        self.all_val_results = []
+        val_y = np.concatenate(self._val_y)
+        val_y_hat = np.concatenate(self._val_y_hat)
+        self._val_y = []
+        self._val_y_hat = []
 
         val_horizon_maes = np.mean(self._val_horizon_maes, axis=0)
         self._val_horizon_maes = []
 
         if isinstance(self.logger, pl.loggers.WandbLogger):
             # Calculate and log extreme error metrics
-            val_error = ds_val_results["y"] - ds_val_results["y_hat"].sel(p_level=0.5)
+            val_error = val_y - self.model._quantiles_to_prediction(val_y_hat)
 
             # Factor out this part of the string for brevity below
             s = "error_extremes/{}_percentile_median_forecast_error"
             s_abs = "error_extremes/{}_percentile_median_forecast_absolute_error"
 
+            error_extremes = np.quantile(val_error, [0.02, 0.05, 0.95, 0.98])
+            abs_error_extremes = np.quantile(np.abs(val_error), [0.95, 0.98])
+
             extreme_error_metrics = {
-                s.format("2nd"): val_error.quantile(0.02).item(),
-                s.format("5th"): val_error.quantile(0.05).item(),
-                s.format("95th"): val_error.quantile(0.95).item(),
-                s.format("98th"): val_error.quantile(0.98).item(),
-                s_abs.format("95th"): np.abs(val_error).quantile(0.95).item(),
-                s_abs.format("98th"): np.abs(val_error).quantile(0.98).item(),
+                s.format("2nd"): error_extremes[0],
+                s.format("5th"): error_extremes[1],
+                s.format("95th"): error_extremes[2],
+                s.format("98th"): error_extremes[3],
+                s_abs.format("95th"): abs_error_extremes[0],
+                s_abs.format("98th"): abs_error_extremes[1],
             }
 
             self.log_dict(extreme_error_metrics, on_step=False, on_epoch=True)
-
-            # Optionally save all validation results - these are overridden each epoch
-            if self.save_all_validation_results:
-                # Add attributes
-                ds_val_results.attrs["epoch"] = self.current_epoch
-
-                # Save locally to the wandb output dir
-                wandb_log_dir = self.logger.experiment.dir
-                filepath = f"{wandb_log_dir}/validation_results.netcdf"
-                ds_val_results.to_netcdf(filepath)
-
-                # Uplodad to wandb
-                self.logger.experiment.save(filepath, base_path=wandb_log_dir, policy="now")
 
             # Create the horizon accuracy curve
             horizon_mae_plot = wandb_line_plot(
@@ -297,14 +271,7 @@ class PVNetLightningModule(pl.LightningModule):
             val_quantiles = np.mean(self._val_quantiles, axis=0)
             self._val_quantiles = []
 
-            qq_plot = wandb_line_plot(
-                x=self.model.output_quantiles,
-                y=val_quantiles,
-                xlabel="Target quantile",
-                ylabel="Fraction below quantile",
-                title="Quantile-quantile plot",
-                add_identity_line=True
-            )
+            qq_plot = wandb_quantile_quantile_plot(self.model.output_quantiles, val_quantiles)
 
             wandb.log(
                 {"quantile_quantile": qq_plot},

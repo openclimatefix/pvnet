@@ -102,7 +102,6 @@ def build_lit_late_fusion_cfg() -> dict:
             "_target_": "pvnet.optimizers.Adam",
             "lr": 1e-3,
         },
-        "save_all_validation_results": False,
     }
 
 def test_train_pvnet(

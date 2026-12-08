@@ -10,35 +10,30 @@ from ocf_data_sampler.datasets import TensorBatch
 
 
 def wandb_line_plot(
-    x: Sequence[float], 
-    y: Sequence[float], 
-    xlabel: str, 
-    ylabel: str, 
+    x: Sequence[float],
+    y: Sequence[float],
+    xlabel: str,
+    ylabel: str,
     title: str | None = None,
-    add_identity_line: bool = False,
 ) -> wandb.plot.CustomChart:
     """Make a wandb line plot"""
-    # Main series data
-    data = [[xi, yi, "model"] for xi, yi in zip(x, y)]
-    
-    # Add identity line endpoints if requested
-    if add_identity_line:
-        min_val, max_val = min(x), max(x)
-        data.append([min_val, min_val, "y=x"])
-        data.append([max_val, max_val, "y=x"])
+    data = [[xi, yi] for xi, yi in zip(x, y)]
+    table = wandb.Table(data=data, columns=[xlabel, ylabel])
+    return wandb.plot.line(table, xlabel, ylabel, title=title)
 
-    table = wandb.Table(data=data, columns=[xlabel, ylabel, "key"])
 
-    # stroke=None creates a clean single line; stroke="key" creates multi-line legend
-    stroke_col = "key" if add_identity_line else None
+def wandb_quantile_quantile_plot(
+    quantiles: Sequence[float],
+    fractions_below: Sequence[float],
+) -> wandb.plot.CustomChart:
+    """Plot the fraction of targets below each predicted quantile against perfect calibration"""
+    # line_series cannot label the y-axis, so build a long-format table with a series column
+    data = [[q, f, "Model"] for q, f in zip(quantiles, fractions_below)]
+    data += [[q, q, "Perfect calibration"] for q in quantiles]
+    xlabel, ylabel = "Target quantile", "Fraction below quantile"
+    table = wandb.Table(data=data, columns=[xlabel, ylabel, "Series"])
+    return wandb.plot.line(table, xlabel, ylabel, stroke="Series", title="Quantile-quantile plot")
 
-    return wandb.plot.line(
-        table=table, 
-        x=xlabel, 
-        y=ylabel, 
-        stroke=stroke_col, 
-        title=title
-    )
 
 def plot_sample_forecasts(
     batch: TensorBatch,

@@ -7,7 +7,7 @@ name="PVNet"
 description = "PVNet"
 authors = [{name="Peter Dudfield", email="info@openclimatefix.org"}]
 dynamic = ["version"]
-license={file="LICENCE"}
+license={file="LICENSE"}
 readme = {file="README.md", content-type="text/markdown"}
 requires-python = ">=3.12,<3.15"
 
@@ -29,8 +29,6 @@ train = [
     "matplotlib",
     "numpy",
     "pandas",
-    "xarray",
-    "h5netcdf",
     "rich",
     "jinja2",
     "typer",
@@ -43,6 +41,7 @@ dev=[
     "mypy",
     "pytest",
     "pytest-cov",
+    "xarray",
 ]
 
 # TODO: Replace with a version constraint once ocf-data-sampler v2 is released
