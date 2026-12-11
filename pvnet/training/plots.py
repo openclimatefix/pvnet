@@ -6,85 +6,65 @@ import pandas as pd
 import pylab
 import torch
 import wandb
-from ocf_data_sampler.numpy_sample.common_types import TensorBatch
+from ocf_data_sampler.datasets import TensorBatch
 
 
 def wandb_line_plot(
-    x: Sequence[float], 
-    y: Sequence[float], 
-    xlabel: str, 
-    ylabel: str, 
+    x: Sequence[float],
+    y: Sequence[float],
+    xlabel: str,
+    ylabel: str,
     title: str | None = None,
-    add_identity_line: bool = False,
 ) -> wandb.plot.CustomChart:
     """Make a wandb line plot"""
-    # Main series data
-    data = [[xi, yi, "model"] for xi, yi in zip(x, y)]
-    
-    # Add identity line endpoints if requested
-    if add_identity_line:
-        min_val, max_val = min(x), max(x)
-        data.append([min_val, min_val, "y=x"])
-        data.append([max_val, max_val, "y=x"])
+    data = [[xi, yi] for xi, yi in zip(x, y)]
+    table = wandb.Table(data=data, columns=[xlabel, ylabel])
+    return wandb.plot.line(table, xlabel, ylabel, title=title)
 
-    table = wandb.Table(data=data, columns=[xlabel, ylabel, "key"])
 
-    # stroke=None creates a clean single line; stroke="key" creates multi-line legend
-    stroke_col = "key" if add_identity_line else None
+def wandb_quantile_quantile_plot(
+    quantiles: Sequence[float],
+    fractions_below: Sequence[float],
+) -> wandb.plot.CustomChart:
+    """Plot the fraction of targets below each predicted quantile against perfect calibration"""
+    # line_series cannot label the y-axis, so build a long-format table with a series column
+    data = [[q, f, "Model"] for q, f in zip(quantiles, fractions_below)]
+    data += [[q, q, "Perfect calibration"] for q in quantiles]
+    xlabel, ylabel = "Target quantile", "Fraction below quantile"
+    table = wandb.Table(data=data, columns=[xlabel, ylabel, "Series"])
+    return wandb.plot.line(table, xlabel, ylabel, stroke="Series", title="Quantile-quantile plot")
 
-    return wandb.plot.line(
-        table=table, 
-        x=xlabel, 
-        y=ylabel, 
-        stroke=stroke_col, 
-        title=title
-    )
 
 def plot_sample_forecasts(
     batch: TensorBatch,
     y_hat: torch.Tensor,
-    quantiles: list[float] | None,
-    key_to_plot: str,
+    quantiles: list[float],
 ) -> plt.Figure:
     """Plot a batch of data and the forecast from that batch"""
 
-    y = batch[key_to_plot].cpu().numpy()
+    y = batch["generation_target"].cpu().numpy()
     y_hat = y_hat.cpu().numpy()
-    forecast_length = y_hat.shape[1]
-    ids = batch["location_id"].cpu().numpy().squeeze()
-    times_utc = pd.to_datetime(
-        batch["time_utc"].cpu().numpy().squeeze().astype("datetime64[ns]")
-    )
+    ids = batch["location_id"]
+    times_utc = batch["generation_target_time_utc"].cpu().numpy()
     batch_size = y.shape[0]
 
     fig, axes = plt.subplots(4, 4, figsize=(16, 16))
 
     for i, ax in enumerate(axes.ravel()[:batch_size]):
 
-        # Crop to the forecast window only
-        forecast_times = times_utc[i][-forecast_length:]
-        y_no_history = y[i][-forecast_length:]
+        forecast_times = pd.to_datetime(times_utc[i], unit="s")
 
-        ax.plot(forecast_times, y_no_history, marker=".", color="k", label=r"$y$")
+        ax.plot(forecast_times, y[i], marker=".", color="k", label=r"$y$")
 
-        if quantiles is None:
+        cm = pylab.get_cmap("twilight")
+        for nq, q in enumerate(quantiles):
             ax.plot(
                 forecast_times,
-                y_hat[i],
-                marker=".",
-                color="r",
-                label=r"$\hat{y}$",
+                y_hat[i, :, nq],
+                color=cm(q),
+                label=r"$\hat{y}$" + f"({q})",
+                alpha=0.7,
             )
-        else:
-            cm = pylab.get_cmap("twilight")
-            for nq, q in enumerate(quantiles):
-                ax.plot(
-                    forecast_times,
-                    y_hat[i, :, nq],
-                    color=cm(q),
-                    label=r"$\hat{y}$" + f"({q})",
-                    alpha=0.7,
-                )
 
         ax.set_title(f"ID: {ids[i]} | {forecast_times[0].date()}", fontsize="small")
 
@@ -100,10 +80,8 @@ def plot_sample_forecasts(
     
     for ax in axes[-1, :]:
         ax.set_xlabel("Time (hour of day)")
-
-    title =  f"Normed {key_to_plot.upper()} output"
     
-    plt.suptitle(title)
+    plt.suptitle("Normed generation output")
     plt.tight_layout()
 
     return fig

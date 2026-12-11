@@ -5,43 +5,48 @@ build-backend = "setuptools.build_meta"
 [project]
 name="PVNet"
 description = "PVNet"
-authors = [{name="Peter Dudfield", email="info@openclimatefix.org"}]
+authors = [{name="Open Climate Fix Team", email="info@openclimatefix.org"}]
 dynamic = ["version"]
-license={file="LICENCE"}
+license={file="LICENSE"}
 readme = {file="README.md", content-type="text/markdown"}
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.12,<3.15"
 
+# Core dependencies cover downloading models from Hugging Face and running inference
 dependencies = [
-    "ocf-data-sampler>=1.0.19",
+    "ocf-data-sampler",
+    "torch>=2.0.0",
+    "huggingface-hub",
+    "safetensors",
+    "hydra-core",
+    "omegaconf",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+train = [
+    "lightning",
+    "wandb",
+    "matplotlib",
     "numpy",
     "pandas",
-    "matplotlib",
-    "xarray",
-    "h5netcdf",
-    "torch>=2.0.0",
-    "lightning",
-    "typer",
-    "sqlalchemy",
-    "fsspec[s3]",
-    "wandb",
-    "huggingface-hub",
-    "tqdm",
-    "omegaconf",
-    "hydra-core",
     "rich",
-    "einops",
-    "safetensors",
     "jinja2",
-    "weasyprint",
+    "typer",
 ]
 
 [dependency-groups]
 dev=[
+    "pvnet[train]",
     "ruff",
     "mypy",
     "pytest",
     "pytest-cov",
+    "xarray",
 ]
+
+# TODO: Replace with a version constraint once ocf-data-sampler v2 is released
+[tool.uv.sources]
+ocf-data-sampler = { git = "https://github.com/openclimatefix/ocf-data-sampler", branch = "dev_feb2026_speedups" }
 
 [tool.setuptools-git-versioning]
 enabled = true
@@ -71,6 +76,10 @@ minversion = "6.0"
 addopts = "-ra -q"
 testpaths = [
     "tests",
+]
+filterwarnings = [
+    # Test fixtures write string coordinates with zarr v3's unstable fixed-length string dtype
+    "ignore:The data type \\(FixedLengthUTF32:zarr.errors.UnstableSpecificationWarning",
 ]
 
 [tool.ruff]

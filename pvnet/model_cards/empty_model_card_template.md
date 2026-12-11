@@ -34,7 +34,7 @@ See the data_config.yaml file for more information on the channels and window-si
 ### Preprocessing
 
 <!-- eg.
-Data is prepared with the `ocf_data_sampler/torch_datasets/datasets/pvnet_uk` Dataset [2].
+Data is prepared with the `ocf_data_sampler.datasets.PVNetDataset` Dataset [2].
 -->
 
 ## Results
