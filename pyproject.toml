@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name="PVNet"
 description = "PVNet"
-authors = [{name="Peter Dudfield", email="info@openclimatefix.org"}]
+authors = [{name="Open Climate Fix Team", email="info@openclimatefix.org"}]
 dynamic = ["version"]
 license={file="LICENSE"}
 readme = {file="README.md", content-type="text/markdown"}
