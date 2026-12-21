@@ -125,11 +125,11 @@ class PVNetLightningModule(pl.LightningModule):
         if compile_mode is not None:
             self.model.compile(mode=compile_mode)
 
-        # Running totals of the training metrics over the steps since they were last logged. These
-        # are reset in on_train_epoch_start, but are also set here since Lightning skips that hook
-        # when resuming from a checkpoint saved partway through an epoch
-        self._train_metric_sums: dict[str, torch.Tensor] = {}
-        self._train_steps_since_log: int = 0
+        # Running totals of the training metrics over the epoch. These are reset in
+        # on_train_epoch_start, but are also set here since Lightning skips that hook when resuming
+        # from a checkpoint saved partway through an epoch
+        self._train_epoch_sums: dict[str, torch.Tensor] = {}
+        self._train_epoch_steps: int = 0
 
         # Model must have lr to allow tuning
         # This setting is only used when lr is tuned with callback
@@ -144,8 +144,8 @@ class PVNetLightningModule(pl.LightningModule):
 
     def on_train_epoch_start(self) -> None:
         """Run at start of training epoch"""
-        self._train_metric_sums = {}
-        self._train_steps_since_log = 0
+        self._train_epoch_sums = {}
+        self._train_epoch_steps = 0
 
     def training_step(self, batch: TensorBatch, batch_idx: int) -> torch.Tensor:
         """Run training step"""
@@ -155,28 +155,33 @@ class PVNetLightningModule(pl.LightningModule):
 
         losses = _calculate_common_losses(y, y_hat, self.model.output_quantiles)
 
-        # Logging has a significant overhead each step, so the metrics are accumulated each step and
-        # their means are only logged on the steps which are sent to the logger. Lightning sends a
-        # step's metrics when global_step + 1 is a multiple of log_every_n_steps, and setting it to
-        # 0 disables step logging. Steps after the last logged step of an epoch are left out of its
-        # average
+        # Logging has a significant overhead each step. So the metrics are accumulated each step
+        # and their epoch means are logged at the end of the epoch, and the step metrics are only
+        # logged on the steps which are sent to the logger. Lightning sends a step's metrics when
+        # global_step + 1 is a multiple of log_every_n_steps, and setting it to 0 disables step
+        # logging
         for k, v in losses.items():
-            self._train_metric_sums[k] = self._train_metric_sums.get(k, 0) + v.detach()
-        self._train_steps_since_log += 1
+            self._train_epoch_sums[k] = self._train_epoch_sums.get(k, 0) + v.detach()
+        self._train_epoch_steps += 1
 
         log_every_n_steps = self.trainer.log_every_n_steps
         if log_every_n_steps > 0 and (self.global_step + 1) % log_every_n_steps == 0:
-            n_steps = self._train_steps_since_log
             self.log_dict(
-                {f"{k}/train": v / n_steps for k, v in self._train_metric_sums.items()},
-                on_step=True,
-                on_epoch=True,
-                batch_size=n_steps * y.size(0),
+                {f"{k}/train_step": v for k, v in losses.items()}, on_step=True, on_epoch=False
             )
-            self._train_metric_sums = {}
-            self._train_steps_since_log = 0
 
         return losses["quantile_loss"]
+
+    def on_train_epoch_end(self) -> None:
+        """Log the means of the training metrics over the epoch"""
+        self.log_dict(
+            {
+                f"{k}/train_epoch": v / self._train_epoch_steps
+                for k, v in self._train_epoch_sums.items()
+            },
+            on_step=False,
+            on_epoch=True,
+        )
 
     def on_validation_epoch_start(self):
         """Run at start of val period"""
