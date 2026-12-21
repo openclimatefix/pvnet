@@ -1921,7 +1921,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "rich", marker = "extra == 'train'" },
     { name = "safetensors" },
-    { name = "torch", specifier = ">=2.0.0" },
+    { name = "torch", specifier = ">=2.2.0" },
     { name = "typer", marker = "extra == 'train'" },
     { name = "wandb", marker = "extra == 'train'" },
 ]

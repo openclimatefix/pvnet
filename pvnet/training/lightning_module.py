@@ -57,7 +57,7 @@ def _calculate_common_losses(
     return {
         "quantile_loss": _calculate_quantile_loss(y_hat, y, quantiles),
         "MSE": F.mse_loss(y_hat_central, y),
-        "MAE": F.l1_loss(y_hat_central, y)
+        "MAE": F.l1_loss(y_hat_central, y),
     }
 
 
@@ -113,9 +113,9 @@ class PVNetLightningModule(pl.LightningModule):
         Args:
             model: The PVNet model
             optimizer: Optimizer
-            compile_mode: If set, compile the model in place with torch.compile in this mode.
-                Compilation happens on the first training and validation steps. None disables
-                compilation. The recommended mode if enabled is "reduce-overhead".
+            compile_mode: If set, compile the model in place with torch.compile in this mode. The
+                model is compiled when it is first run, at the start of training. "reduce-overhead"
+                is recommended. None disables compilation.
         """
         super().__init__()
 
@@ -124,6 +124,12 @@ class PVNetLightningModule(pl.LightningModule):
 
         if compile_mode is not None:
             self.model.compile(mode=compile_mode)
+
+        # Running totals of the training metrics over the steps since they were last logged. These
+        # are reset in on_train_epoch_start, but are also set here since Lightning skips that hook
+        # when resuming from a checkpoint saved partway through an epoch
+        self._train_metric_sums: dict[str, torch.Tensor] = {}
+        self._train_steps_since_log: int = 0
 
         # Model must have lr to allow tuning
         # This setting is only used when lr is tuned with callback
@@ -138,9 +144,8 @@ class PVNetLightningModule(pl.LightningModule):
 
     def on_train_epoch_start(self) -> None:
         """Run at start of training epoch"""
-        # Running totals of the training metrics over the steps since they were last logged
-        self._train_metric_sums: dict[str, torch.Tensor] = {}
-        self._train_steps_since_log: int = 0
+        self._train_metric_sums = {}
+        self._train_steps_since_log = 0
 
     def training_step(self, batch: TensorBatch, batch_idx: int) -> torch.Tensor:
         """Run training step"""
@@ -152,13 +157,15 @@ class PVNetLightningModule(pl.LightningModule):
 
         # Logging has a significant overhead each step, so the metrics are accumulated each step and
         # their means are only logged on the steps which are sent to the logger. Lightning sends a
-        # step's metrics when global_step + 1 is a multiple of log_every_n_steps, without gradient
-        # accumulation. Steps after the last logged step of an epoch are left out of its average
+        # step's metrics when global_step + 1 is a multiple of log_every_n_steps, and setting it to
+        # 0 disables step logging. Steps after the last logged step of an epoch are left out of its
+        # average
         for k, v in losses.items():
             self._train_metric_sums[k] = self._train_metric_sums.get(k, 0) + v.detach()
         self._train_steps_since_log += 1
 
-        if (self.global_step + 1) % self.trainer.log_every_n_steps == 0:
+        log_every_n_steps = self.trainer.log_every_n_steps
+        if log_every_n_steps > 0 and (self.global_step + 1) % log_every_n_steps == 0:
             n_steps = self._train_steps_since_log
             self.log_dict(
                 {f"{k}/train": v / n_steps for k, v in self._train_metric_sums.items()},
@@ -194,11 +201,10 @@ class PVNetLightningModule(pl.LightningModule):
             sample_idxs = range(min(plots_per_figure * num_figures, len(val_dataset)))
             images = {}
             for plot_num, idxs in enumerate(itertools.batched(sample_idxs, plots_per_figure)):
-
                 batch = self.transfer_batch_to_device(
                     batch=default_collate([val_dataset[i] for i in idxs]),
                     device=self.device,
-                    dataloader_idx=0
+                    dataloader_idx=0,
                 )
 
                 fig = plot_sample_forecasts(
@@ -229,8 +235,8 @@ class PVNetLightningModule(pl.LightningModule):
         """Calculate and log the validation metrics over the whole epoch"""
 
         # Concatenate all the validation predictions and targets and then reset
-        val_y = torch.cat(self._val_y) # Shape: [num_samples, forecast_step]
-        val_y_hat = torch.cat(self._val_y_hat) # Shape: [num_samples, forecast_step, num_quantiles]
+        val_y = torch.cat(self._val_y)  # Shape: [num_samples, forecast_step]
+        val_y_hat = torch.cat(self._val_y_hat)  # Shape: [num_samples, forecast_step, num_quantiles]
 
         self._val_y = []
         self._val_y_hat = []
@@ -259,7 +265,6 @@ class PVNetLightningModule(pl.LightningModule):
         self.log_dict(metrics, on_step=False, on_epoch=True)
 
         if isinstance(self.logger, pl.loggers.WandbLogger):
-
             horizon_mae_plot = wandb_line_plot(
                 x=np.arange(self.model.output_sequence_length),
                 y=val_horizon_maes.numpy(),
