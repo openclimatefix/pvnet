@@ -343,6 +343,19 @@ class HuggingfaceMixin:
         )
 
 
+def get_median_prediction(y_quantiles: torch.Tensor, quantiles: list[float]) -> torch.Tensor:
+    """Get the point prediction, the median, from a quantile prediction.
+
+    Args:
+        y_quantiles: Quantile prediction, with the quantiles in the last dimension
+        quantiles: The quantiles predicted, which must include 0.5
+
+    Returns:
+        The point prediction, with the shape of y_quantiles without its last dimension
+    """
+    return y_quantiles[..., quantiles.index(0.5)]
+
+
 class BaseModel(torch.nn.Module, HuggingfaceMixin):
     """Abstract base class for PVNet submodels"""
 
@@ -369,22 +382,3 @@ class BaseModel(torch.nn.Module, HuggingfaceMixin):
 
         # Store the number of ouput features that the model should predict for
         self.num_output_features = self.output_sequence_length * len(self.output_quantiles)
-
-    def _quantiles_to_prediction(self, y_quantiles: torch.Tensor) -> torch.Tensor:
-        """
-        Convert network prediction into a point prediction.
-
-        Note:
-            Implementation copied from:
-                https://pytorch-forecasting.readthedocs.io/en/stable/_modules/pytorch_forecasting
-                /metrics/quantile.html#QuantileLoss.loss
-
-        Args:
-            y_quantiles: Quantile prediction of network
-
-        Returns:
-            torch.Tensor: Point prediction
-        """
-        # y_quantiles Shape: batch_size, seq_length, num_quantiles
-        idx = self.output_quantiles.index(0.5)
-        return y_quantiles[..., idx]

@@ -214,16 +214,26 @@ class LateFusionModel(BaseModel):
             out_features=self.num_output_features,
         )
 
+    @torch.compiler.disable
+    def _get_location_indices(self, x: TensorBatch) -> torch.Tensor:
+        """Map the batch's location IDs to their embedding indices.
+
+        torch.compile is disabled for this method, and it takes the whole batch rather than the
+        location IDs. The location IDs are a list of strings that changes with each batch, which
+        would otherwise make torch.compile recompile the model on each iteration.
+        """
+        # eg: x["location_id"] = ["abc"] with location_id_mapping = {"abc": 0}, would give [0]
+        return torch.tensor(
+            [self.location_id_mapping[i] for i in x["location_id"]],
+            device=x["t0"].device,
+            dtype=torch.int64,
+        )
+
     def forward(self, x: TensorBatch) -> torch.Tensor:
         """Run model forward"""
 
         if self.location_embedding is not None or self.add_location_channel:
-            # eg: x["location_id"] = ["abc"] with location_id_mapping = {"abc": 0}, would give [0]
-            location_ids = torch.tensor(
-                [self.location_id_mapping[i] for i in x["location_id"]],
-                device=x["t0"].device,
-                dtype=torch.int64,
-            )
+            location_ids = self._get_location_indices(x)
 
         # Each value has shape (batch_size, features). They are concatenated in insertion order,
         # which must stay fixed for trained weights to line up.
