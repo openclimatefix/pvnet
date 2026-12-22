@@ -1,8 +1,9 @@
 _target_: pvnet.training.lightning_module.PVNetLightningModule
 
-# Optionally compile the model with torch.compile, e.g. "reduce-overhead", which makes training
-# steps faster after a one-off compilation at the start of training. Set to null to disable.
-compile_mode: null
+# Compile the model with torch.compile, which makes training steps faster after a one-off
+# compilation at the start of training. Set to null to disable, e.g. when training on CPU or
+# debugging.
+compile_mode: "reduce-overhead"
 
 model:
   _target_: pvnet.models.LateFusionModel
