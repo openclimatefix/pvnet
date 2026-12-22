@@ -1,5 +1,10 @@
 _target_: pvnet.training.lightning_module.PVNetLightningModule
 
+# Compile the model with torch.compile, which makes training steps faster after a one-off
+# compilation at the start of training. Set to null to disable, e.g. when training on CPU or
+# debugging.
+compile_mode: "reduce-overhead"
+
 model:
   _target_: pvnet.models.LateFusionModel
 
@@ -90,6 +95,8 @@ optimizer:
   lr: 0.0001
   weight_decay: 0.01
   amsgrad: True
+  # Use the fused implementation of AdamW, which is faster
+  fused: True
   patience: 5
   factor: 0.1
   threshold: 0.002

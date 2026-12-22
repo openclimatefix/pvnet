@@ -28,13 +28,10 @@ def run_config_utilities(config: DictConfig) -> None:
         config (DictConfig): Configuration composed by Hydra.
     """
 
-    # Enable adding new keys to config
-    OmegaConf.set_struct(config, False)
-
     # Force debugger friendly configuration if <config.trainer.fast_dev_run=True>
     if config.trainer.get("fast_dev_run"):
         logger.info("Forcing debugger friendly configuration! <config.trainer.fast_dev_run=True>")
-        # Debuggers don't like GPUs or multiprocessing
+        # Debuggers don't like GPUs, multiprocessing or compiled models
         if config.trainer.get("gpus"):
             config.trainer.gpus = 0
         if config.datamodule.get("pin_memory"):
@@ -43,9 +40,8 @@ def run_config_utilities(config: DictConfig) -> None:
             config.datamodule.num_workers = 0
         if config.datamodule.get("prefetch_factor"):
             config.datamodule.prefetch_factor = None
-
-    # Disable adding new keys to config
-    OmegaConf.set_struct(config, True)
+        if config.model.get("compile_mode"):
+            config.model.compile_mode = None
 
 
 @rank_zero_only
