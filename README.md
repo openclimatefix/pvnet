@@ -81,7 +81,8 @@ Update the following before training:
     - Set `configuration` to the full path of your data configuration file.
     - Adjust `train_periods` and `val_periods` to the data you have. Periods are start-inclusive
       and end-exclusive, and `null` leaves a bound open.
-3. `configs/model/late_fusion.yaml` must match the data configuration:
+3. `configs/model/late_fusion.yaml` must match the data configuration. The same applies to
+   `configs/model/temporal_attention.yaml`, which you can select with `model=temporal_attention`:
     - Keep one encoder per data source, with `nwp_encoders` keyed by the same names as the NWP
       sources.
     - Set each encoder's `sequence_length` to the number of time steps in that source's window, and

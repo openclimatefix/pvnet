@@ -8,10 +8,11 @@ import torch
 from pvnet.training.utils import validate_batch_for_model, validate_gpu_config
 
 
-def test_validate_batch_for_model(batch, late_fusion_model):
+@pytest.mark.parametrize("model_fixture", ["late_fusion_model", "temporal_attention_model"])
+def test_validate_batch_for_model(batch, model_fixture, request):
     """Test batch validation utility function."""
     # This should pass as full uk_batch is valid
-    validate_batch_for_model(batch=batch, model=late_fusion_model)
+    validate_batch_for_model(batch=batch, model=request.getfixturevalue(model_fixture))
 
 
 def test_validate_batch_for_model_raises_error(late_fusion_model):

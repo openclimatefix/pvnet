@@ -45,7 +45,9 @@ def find_other_than_submodule_parameters(
     if len(children) == 0:
         return model.parameters()
     else:
-        params = []
+        # Include the module's own parameters as well as its children's. Some modules, such as
+        # nn.MultiheadAttention with its in_proj_weight, have both
+        params = list(model.parameters(recurse=False))
         for c in children:
             params += find_other_than_submodule_parameters(c, ignore_modules)
         return params
