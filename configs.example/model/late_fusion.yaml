@@ -2,111 +2,89 @@ _target_: pvnet.training.lightning_module.PVNetLightningModule
 
 model:
   _target_: pvnet.models.LateFusionModel
-  output_quantiles: [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
-
-  #--------------------------------------------
-  # NWP encoder
-  #--------------------------------------------
-
-  nwp_encoders_dict:
-    ukv:
-      _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
-      _partial_: True
-      in_channels: 2
-      out_features: 256
-      number_of_conv3d_layers: 6
-      conv3d_channels: 32
-      image_size_pixels: 24
-    ecmwf:
-      _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
-      _partial_: True
-      in_channels: 12
-      out_features: 256
-      number_of_conv3d_layers: 4
-      conv3d_channels: 32
-      image_size_pixels: 12
-
-  #--------------------------------------------
-  # Sat encoder settings
-  #--------------------------------------------
-
-  sat_encoder:
-    _target_: pvnet.models.late_fusion.encoders.encoders3d.DefaultPVNet
-    _partial_: True
-    in_channels: 11
-    out_features: 256
-    number_of_conv3d_layers: 6
-    conv3d_channels: 32
-    image_size_pixels: 24
-
-  add_image_embedding_channel: False
-
-  #--------------------------------------------
-  # PV encoder settings
-  #--------------------------------------------
-
-  pv_encoder:
-    _target_: pvnet.models.late_fusion.site_encoders.encoders.SingleAttentionNetwork
-    _partial_: True
-    num_sites: 349
-    out_features: 40
-    num_heads: 4
-    kdim: 40
-    id_embed_dim: 20
-
-  #--------------------------------------------
-  # Tabular network settings
-  #--------------------------------------------
 
   output_network:
-    _target_: pvnet.models.late_fusion.linear_networks.networks.ResFCNet
+    _target_: pvnet.models.late_fusion.output_networks.ResidualLinearNetwork
     _partial_: True
     fc_hidden_features: 128
     n_res_blocks: 6
-    res_block_layers: 2
+    n_res_block_layers: 2
     dropout_frac: 0.0
 
-  embedding_dim: 16
-  include_sun: True
-  include_generation_history: False
-  t0_embedding_dim: 3
+  # Number of time steps in the generation target window of the data config
+  output_sequence_length: 16
+
+  output_quantiles: [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
+
+  sat_encoder:
+    _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
+    _partial_: True
+    # Number of time steps in the satellite window of the data config
+    sequence_length: 7
+    in_channels: 11
+    out_features: 256
+    n_conv_layers: 6
+    hidden_channels: 32
+    image_width_pixels: 24
+    image_height_pixels: 24
+
+  nwp_encoders:
+    ukv:
+      _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
+      _partial_: True
+      # Number of time steps in the ukv window of the data config
+      sequence_length: 11
+      in_channels: 6
+      out_features: 256
+      n_conv_layers: 6
+      hidden_channels: 32
+      image_width_pixels: 24
+      image_height_pixels: 24
+    ecmwf:
+      _target_: pvnet.models.late_fusion.spatiotemporal_encoders.Conv3dEncoder
+      _partial_: True
+      # Number of time steps in the ecmwf window of the data config
+      sequence_length: 11
+      in_channels: 11
+      out_features: 256
+      n_conv_layers: 4
+      hidden_channels: 32
+      image_width_pixels: 12
+      image_height_pixels: 12
+
+  generation_encoder:
+    _target_: pvnet.models.late_fusion.time_series_encoders.FlattenEncoder
+    _partial_: True
+    # Number of time steps in the generation input window of the data config
+    sequence_length: 5
+
+  solar_encoder:
+    _target_: pvnet.models.late_fusion.time_series_encoders.LinearEncoder
+    _partial_: True
+    # Number of time steps in the solar_position window of the data config
+    sequence_length: 21
+    out_features: 16
+
+  datetime_encoder:
+    _target_: pvnet.models.late_fusion.time_series_encoders.FlattenEncoder
+    _partial_: True
+    # Number of time steps in the datetime_encoding window of the data config
+    sequence_length: 21
 
   # The mapping between the location IDs and their embedding indices
   location_id_mapping:
-    1: 1
-    5: 2
-    110: 3
+    "location_1": 1
+    "site_b_isla_sorna": 2
+    "area_51": 3
+    "room_a113": 4
   # ...
 
-  #--------------------------------------------
-  # Times
-  #--------------------------------------------
+  location_embedding_dim: 16
 
-  # Foreast and time settings
-  forecast_minutes: 480
-  history_minutes: 120
+  add_location_channel: False
 
-  min_sat_delay_minutes: 60
+  t0_embedding_features: 5
 
-  # These must also be set even if identical to forecast_minutes and  history_minutes
-  sat_history_minutes: 90
-  pv_history_minutes: 180
-
-  # These must be set for each NWP encoder
-  nwp_history_minutes:
-    ukv: 120
-    ecmwf: 120
-  nwp_forecast_minutes:
-    ukv: 480
-    ecmwf: 480
-  # Optional; defaults to 60, so must be set for data with different time resolution
-  nwp_interval_minutes:
-    ukv: 60
-    ecmwf: 60
-
-# ----------------------------------------------
-# Optimizer
-# ----------------------------------------------
 optimizer:
   _target_: pvnet.optimizers.EmbAdamWReduceLROnPlateau
   lr: 0.0001

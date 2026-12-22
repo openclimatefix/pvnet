@@ -13,33 +13,17 @@ from lightning.pytorch import (
 )
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.loggers import Logger, WandbLogger
+from ocf_data_sampler.config import load_yaml_configuration
 from omegaconf import DictConfig, OmegaConf
 
 from pvnet.utils import (
     DATA_CONFIG_NAME,
     FULL_CONFIG_NAME,
+    LOCATIONS_NAME,
     MODEL_CONFIG_NAME,
 )
 
-log = logging.getLogger(__name__)
-
-
-def resolve_monitor_loss(output_quantiles: list | None) -> str:
-    """Return the desired metric to monitor based on whether quantile regression is being used.
-
-    The adds the option to use something like:
-        monitor: "${resolve_monitor_loss:${model.model.output_quantiles}}"
-
-    in early stopping and model checkpoint callbacks so the callbacks config does not need to be
-    modified depending on whether quantile regression is being used or not.
-    """
-    if output_quantiles is None:
-        return "MAE/val"
-    else:
-        return "quantile_loss/val"
-
-
-OmegaConf.register_new_resolver("resolve_monitor_loss", resolve_monitor_loss)
+logger = logging.getLogger(__name__)
 
 
 def train(config: DictConfig) -> None:
@@ -48,7 +32,7 @@ def train(config: DictConfig) -> None:
     Instantiates all PyTorch Lightning objects from config.
 
     Args:
-        config (DictConfig): Configuration composed by Hydra.
+        config: Configuration composed by Hydra.
     """
 
     # Set seed for random number generators in pytorch, numpy and python.random
@@ -105,6 +89,11 @@ def train(config: DictConfig) -> None:
             shutil.copyfile(data_config, f"{save_dir}/{DATA_CONFIG_NAME}")
             wandb_logger.experiment.save(f"{save_dir}/{DATA_CONFIG_NAME}", base_path=save_dir)
 
+            # Save locations CSV to output directory and to wandb
+            locations_csv = load_yaml_configuration(data_config).sampling_grid.locations_csv_path
+            shutil.copyfile(locations_csv, f"{save_dir}/{LOCATIONS_NAME}")
+            wandb_logger.experiment.save(f"{save_dir}/{LOCATIONS_NAME}", base_path=save_dir)
+
             # Save full hydra config to output directory and to wandb
             OmegaConf.save(config, f"{save_dir}/{FULL_CONFIG_NAME}")
             wandb_logger.experiment.save(f"{save_dir}/{FULL_CONFIG_NAME}", base_path=save_dir)
@@ -116,6 +105,8 @@ def train(config: DictConfig) -> None:
         callbacks=callbacks,
     )
 
-    # Train the model completely
-    trainer.fit(model=model, datamodule=datamodule, 
-                ckpt_path=config.ckpt_path if 'ckpt_path' in config else None)
+    trainer.fit(
+        model=model,
+        datamodule=datamodule,
+        ckpt_path=config.ckpt_path if 'ckpt_path' in config else None
+    )

@@ -15,4 +15,4 @@ jobs:
       enable_typechecking: false
       containerfile: 'None'
       tests_folder: 'tests'
-      test_python_versions: '["3.11", "3.12"]'
+      test_python_versions: '["3.12", "3.14"]'

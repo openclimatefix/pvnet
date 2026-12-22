@@ -1,21 +1,56 @@
 """The default composite model architecture for PVNet"""
 
-import logging
-from collections import OrderedDict
-from typing import Any
+from functools import partial
 
 import torch
-from ocf_data_sampler.numpy_sample.common_types import TensorBatch
-from omegaconf import DictConfig
+from ocf_data_sampler.datasets import TensorBatch
 from torch import nn
 
 from pvnet.models.base_model import BaseModel
-from pvnet.models.late_fusion.basic_blocks import ImageEmbedding
-from pvnet.models.late_fusion.encoders.basic_blocks import AbstractNWPSatelliteEncoder
-from pvnet.models.late_fusion.linear_networks.basic_blocks import AbstractLinearNetwork
-from pvnet.models.late_fusion.site_encoders.basic_blocks import AbstractSitesEncoder
+from pvnet.models.late_fusion.output_networks import OutputNetwork
+from pvnet.models.late_fusion.spatiotemporal_encoders import SpatiotemporalEncoder
+from pvnet.models.late_fusion.time_series_encoders import TimeSeriesEncoder
 
-logger = logging.getLogger(__name__)
+
+class LocationChannelEmbedding(nn.Module):
+    """An embedding layer which concatenates an ID embedding as a new channel onto 4D inputs."""
+
+    def __init__(
+        self,
+        num_embeddings: int,
+        sequence_length: int,
+        image_width_pixels: int,
+        image_height_pixels: int,
+        **kwargs,
+    ):
+        """An embedding layer which concatenates an ID embedding as a new channel onto 4D inputs.
+
+        The embedding is a single 2D image and is appended as a new channel at each time step of
+        inputs with shape (batch_size, sequence_length, channels, x, y).
+
+        Args:
+            num_embeddings: Size of the dictionary of embeddings
+            sequence_length: The time sequence length of the data.
+            image_width_pixels: The size of the image's x dimension.
+            image_height_pixels: The size of the image's y dimension.
+            **kwargs: See `torch.nn.Embedding` for more possible arguments.
+        """
+        super().__init__()
+        self.image_width_pixels = image_width_pixels
+        self.image_height_pixels = image_height_pixels
+        self.sequence_length = sequence_length
+        self._embed = nn.Embedding(
+            num_embeddings=num_embeddings,
+            embedding_dim=image_width_pixels * image_height_pixels,
+            **kwargs,
+        )
+
+    def forward(self, x: torch.Tensor, location_ids: torch.Tensor) -> torch.Tensor:
+        """Append ID embedding to image"""
+        emb = self._embed(location_ids)
+        emb = emb.reshape((-1, 1, 1, self.image_width_pixels, self.image_height_pixels))
+        emb = emb.repeat(1, self.sequence_length, 1, 1, 1)
+        return torch.cat((x, emb), dim=2)
 
 
 class LateFusionModel(BaseModel):
@@ -24,12 +59,12 @@ class LateFusionModel(BaseModel):
     Architecture is roughly as follows:
 
     - Satellite data, if included, is put through an encoder which transforms it from 4D, with time,
-        channel, height, and width dimensions to become a 1D feature vector.
+        channel, x, and y dimensions to become a 1D feature vector.
     - NWP, if included, is put through a similar encoder.
-    - PV site-level data, if included, is put through an encoder which transforms it from 2D, with
-        time and system-ID dimensions, to become a 1D feature vector.
-    - The satellite features*, NWP features*, PV site-level features*, location ID embedding*, and
-        sun paramters* are concatenated into a 1D feature vector and passed through another neural
+    - Generation history, solar position and datetime features, if included, are each put
+        through a time series encoder.
+    - The satellite features*, NWP features*, time series features*, location ID embedding*, and
+        t0 embedding* are concatenated into a 1D feature vector and passed through another neural
         network to combine them and produce a forecast.
 
     * if included
@@ -37,224 +72,142 @@ class LateFusionModel(BaseModel):
 
     def __init__(
         self,
-        output_network: AbstractLinearNetwork,
-        output_quantiles: list[float] | None = None,
-        nwp_encoders_dict: dict[str, AbstractNWPSatelliteEncoder] | None = None,
-        sat_encoder: AbstractNWPSatelliteEncoder | None = None,
-        pv_encoder: AbstractSitesEncoder | None = None,
-        add_image_embedding_channel: bool = False,
-        include_generation_history: bool = False,
-        include_sun: bool = True,
-        include_time: bool = False,
-        t0_embedding_dim: int = 0,
-        location_id_mapping: dict[Any, int] | None = None,
-        embedding_dim: int = 16,
-        forecast_minutes: int = 30,
-        history_minutes: int = 60,
-        sat_history_minutes: int | None = None,
-        min_sat_delay_minutes: int = 30,
-        nwp_forecast_minutes: DictConfig | None = None,
-        nwp_history_minutes: DictConfig | None = None,
-        pv_history_minutes: int | None = None,
-        interval_minutes: int = 30,
-        nwp_interval_minutes: DictConfig | None = None,
-        pv_interval_minutes: int = 5,
-        sat_interval_minutes: int = 5,
+        *,
+        output_network: partial[OutputNetwork],
+        output_sequence_length: int,
+        output_quantiles: list[float],
+        sat_encoder: partial[SpatiotemporalEncoder] | None = None,
+        nwp_encoders: dict[str, partial[SpatiotemporalEncoder]] | None = None,
+        generation_encoder: partial[TimeSeriesEncoder] | None = None,
+        solar_encoder: partial[TimeSeriesEncoder] | None = None,
+        datetime_encoder: partial[TimeSeriesEncoder] | None = None,
+        location_id_mapping: dict[str, int] | None = None,
+        location_embedding_dim: int | None = None,
+        add_location_channel: bool = False,
+        t0_embedding_features: int | None = None,
     ):
         """Neural network which combines information from different sources.
 
         Notes:
-            In the args, where it says a module `m` is partially instantiated, it means that a
-            normal pytorch module will be returned by running `mod = m(**kwargs)`. In this library,
-            this partial instantiation is generally achieved using partial instantiation via hydra.
-            However, the arg is still valid as long as `m(**kwargs)` returns a valid pytorch module
-            - for example if `m` is a regular function.
+            All component arguments are `functools.partial` objects, as produced by hydra's
+            `_partial_: True`. The model calls them with the remaining size arguments. For
+            `sat_encoder` and `nwp_encoders`, the `in_channels` keyword gives the number of data
+            channels, and the model adds one when `add_location_channel` is True.
 
         Args:
             output_network: A partially instantiated pytorch Module class used to combine the 1D
                 features to produce the forecast.
-            output_quantiles: A list of float (0.0, 1.0) quantiles to predict values for. If set to
-                None the output is a single value.
-            nwp_encoders_dict: A dictionary of partially instantiated pytorch Module class used to
-                encode the NWP data from 4D into a 1D feature vector from different sources.
+            output_sequence_length: Number of time steps in the generation target, which the model
+                forecasts.
+            output_quantiles: A list of float (0.0, 1.0) quantiles to predict values for. Must
+                include 0.5, which is used as the point prediction. Use [0.5] to train on MAE.
             sat_encoder: A partially instantiated pytorch Module class used to encode the satellite
                 data from 4D into a 1D feature vector.
-            pv_encoder: A partially instantiated pytorch Module class used to encode the site-level
-                PV data from 2D into a 1D feature vector.
-            add_image_embedding_channel: Add a channel to the NWP and satellite data with the
+            nwp_encoders: A dictionary of partially instantiated pytorch Module class used to
+                encode the NWP data from 4D into a 1D feature vector from different sources.
+            generation_encoder: A partially instantiated time series encoder used to encode the
+                generation history. Not used if None.
+            solar_encoder: A partially instantiated time series encoder used to encode the solar
+                azimuth and elevation. Not used if None.
+            datetime_encoder: A partially instantiated time series encoder used to encode the sine
+                and cosine of dates and times. Not used if None.
+            location_id_mapping: A dictionary mapping each location ID to an embedding index.
+                Required if `location_embedding_dim` is set or `add_location_channel` is
+                True.
+            location_embedding_dim: Number of embedding dimensions to use for location ID.
+            add_location_channel: Add a channel to the NWP and satellite data with the
                 embedding of the location ID.
-            include_generation_history: Include generation yield data.
-            include_sun: Include sun azimuth and altitude data.
-            include_time: Include sine and cosine of dates and times.
-            t0_embedding_dim: Shape of the embedding of the init-time (t0) of the forecast. Not used
-                if set to 0.
-            location_id_mapping: A dictionary mapping the location ID to an integer. ID embedding is
-                not used if this is not provided.
-            embedding_dim: Number of embedding dimensions to use for location ID.
-            forecast_minutes: The amount of minutes that should be forecasted.
-            history_minutes: The default amount of historical minutes that are used.
-            sat_history_minutes: Length of recent observations used for satellite inputs. Defaults
-                to `history_minutes` if not provided.
-            min_sat_delay_minutes: Minimum delay with respect to t0 of the latest available
-                satellite image.
-            nwp_forecast_minutes: Period of future NWP forecast data used as input. Defaults to
-                `forecast_minutes` if not provided.
-            nwp_history_minutes: Period of historical NWP forecast used as input. Defaults to
-                `history_minutes` if not provided.
-            pv_history_minutes: Length of recent site-level PV data used as
-                input. Defaults to `history_minutes` if not provided.
-            interval_minutes: The interval between each sample of the target data
-            nwp_interval_minutes: Dictionary of the intervals between each sample of the NWP
-                data for each source
-            pv_interval_minutes: The interval between each sample of the PV data
-            sat_interval_minutes: The interval between each sample of the satellite data
+            t0_embedding_features: Number of features in the init-time (t0) embedding computed by
+                the data sampler. Must match the sampler's t0 embedding configuration. Not used if
+                None.
         """
         super().__init__(
-            history_minutes=history_minutes,
-            forecast_minutes=forecast_minutes,
+            output_sequence_length=output_sequence_length,
             output_quantiles=output_quantiles,
-            interval_minutes=interval_minutes,
         )
 
-        self.include_generation_history = include_generation_history
-        self.include_sat = sat_encoder is not None
-        self.include_nwp = nwp_encoders_dict is not None and len(nwp_encoders_dict) != 0
-        self.include_pv = pv_encoder is not None
-        self.include_sun = include_sun
-        self.include_time = include_time
-        self.t0_embedding_dim = t0_embedding_dim
+        self.t0_embedding_features = t0_embedding_features
         self.location_id_mapping = location_id_mapping
-        self.embedding_dim = embedding_dim
-        self.add_image_embedding_channel = add_image_embedding_channel
-        self.interval_minutes = interval_minutes
-        self.min_sat_delay_minutes = min_sat_delay_minutes
+        self.add_location_channel = add_location_channel
 
-        if self.location_id_mapping is None:
-            logger.warning(
-                "location_id_mapping` is not provided, defaulting to outdated GSP mapping(0 to 317)"
+        # Both the ID embedding and the location channels index by location
+        uses_location_index = location_embedding_dim is not None or self.add_location_channel
+        if uses_location_index and self.location_id_mapping is None:
+            raise ValueError(
+                "location_id_mapping is required when location_embedding_dim is set or "
+                "add_location_channel is True"
             )
 
-            # Note 318 is the 2024 UK GSP count, so this is a temporary fix
-            # for models trained with this default embedding
-            self.location_id_mapping = {i: i for i in range(318)}
-
-        # in the future location_id_mapping could be None,
-        # and in this case use_id_embedding should be False
-        self.use_id_embedding = self.embedding_dim is not None
-
-        if self.use_id_embedding:
+        if self.location_id_mapping is not None:
             num_embeddings = max(self.location_id_mapping.values()) + 1
 
         # Number of features expected by the output_network
         # Add to this as network pieces are constructed
         fusion_input_features = 0
 
-        if self.include_sat:
-            # Param checks
-            assert sat_history_minutes is not None, "sat_history_minutes is not present in config"
-
-            self.sat_sequence_len = (
-                sat_history_minutes - min_sat_delay_minutes
-            ) // sat_interval_minutes + 1
-
+        self.sat_encoder = None
+        if sat_encoder is not None:
             self.sat_encoder = sat_encoder(
-                sequence_length=self.sat_sequence_len,
-                in_channels=sat_encoder.keywords["in_channels"] + add_image_embedding_channel,
+                in_channels=sat_encoder.keywords["in_channels"] + int(add_location_channel),
             )
-            if add_image_embedding_channel:
-                self.sat_embed = ImageEmbedding(
-                    num_embeddings, self.sat_sequence_len, self.sat_encoder.image_size_pixels
+            if add_location_channel:
+                self.sat_location_channel = LocationChannelEmbedding(
+                    num_embeddings,
+                    self.sat_encoder.sequence_length,
+                    self.sat_encoder.image_width_pixels,
+                    self.sat_encoder.image_height_pixels,
                 )
 
-            # Update num features
             fusion_input_features += self.sat_encoder.out_features
 
-        if self.include_nwp:
-            # Param checks
-            assert nwp_forecast_minutes is not None, "nwp_forecast_minutes is not present in config"
-            assert nwp_history_minutes is not None, "nwp_history_minutes is not present in config"
+        self.nwp_encoders = None
+        if nwp_encoders is not None and len(nwp_encoders) != 0:
+            self.nwp_encoders = torch.nn.ModuleDict()
+            if add_location_channel:
+                self.nwp_location_channels = torch.nn.ModuleDict()
 
-            # For each NWP encoder the forecast and history minutes must be set
-            assert set(nwp_encoders_dict.keys()) == set(nwp_forecast_minutes.keys()), (
-                f"nwp encoder keys {set(nwp_encoders_dict.keys())} do not match "
-                f"nwp_forecast_minutes keys {set(nwp_forecast_minutes.keys())}"
-            )
-            assert set(nwp_encoders_dict.keys()) == set(nwp_history_minutes.keys()), (
-                f"nwp encoder keys {set(nwp_encoders_dict.keys())} do not match "
-                f"nwp_history_minutes keys {set(nwp_history_minutes.keys())}"
-            )
-
-            if nwp_interval_minutes is None:
-                nwp_interval_minutes = dict.fromkeys(nwp_encoders_dict.keys(), 60)
-
-            self.nwp_encoders_dict = torch.nn.ModuleDict()
-            if add_image_embedding_channel:
-                self.nwp_embed_dict = torch.nn.ModuleDict()
-
-            for nwp_source in nwp_encoders_dict:
-                nwp_sequence_len = (
-                    nwp_history_minutes[nwp_source] // nwp_interval_minutes[nwp_source]
-                    + nwp_forecast_minutes[nwp_source] // nwp_interval_minutes[nwp_source]
-                    + 1
-                )
-
-                self.nwp_encoders_dict[nwp_source] = nwp_encoders_dict[nwp_source](
-                    sequence_length=nwp_sequence_len,
+            for nwp_source in nwp_encoders:
+                self.nwp_encoders[nwp_source] = nwp_encoders[nwp_source](
                     in_channels=(
-                        nwp_encoders_dict[nwp_source].keywords["in_channels"]
-                        + add_image_embedding_channel
+                        nwp_encoders[nwp_source].keywords["in_channels"]
+                        + int(add_location_channel)
                     ),
                 )
-                if add_image_embedding_channel:
-                    self.nwp_embed_dict[nwp_source] = ImageEmbedding(
+                if add_location_channel:
+                    self.nwp_location_channels[nwp_source] = LocationChannelEmbedding(
                         num_embeddings,
-                        nwp_sequence_len,
-                        self.nwp_encoders_dict[nwp_source].image_size_pixels,
+                        self.nwp_encoders[nwp_source].sequence_length,
+                        self.nwp_encoders[nwp_source].image_width_pixels,
+                        self.nwp_encoders[nwp_source].image_height_pixels,
                     )
 
-                # Update num features
-                fusion_input_features += self.nwp_encoders_dict[nwp_source].out_features
+                fusion_input_features += self.nwp_encoders[nwp_source].out_features
 
-        if self.include_pv:
-            assert pv_history_minutes is not None, "pv_history_minutes is not present in config"
-
-            self.pv_encoder = pv_encoder(
-                sequence_length=pv_history_minutes // pv_interval_minutes + 1,
-                key_to_use="generation",
+        self.location_embedding = None
+        if location_embedding_dim is not None:
+            self.location_embedding = nn.Embedding(
+                num_embeddings=num_embeddings,
+                embedding_dim=location_embedding_dim,
             )
 
-            # Update num features
-            fusion_input_features += self.pv_encoder.out_features
+            fusion_input_features += location_embedding_dim
 
-        if self.use_id_embedding:
-            self.embed = nn.Embedding(num_embeddings=num_embeddings, embedding_dim=embedding_dim)
+        # The channels of each time series are fixed by the batch layout, so are set here: one
+        # for generation, azimuth and elevation for solar, and date/time sine/cosine for datetimes
+        self.generation_encoder = (
+            None if generation_encoder is None else generation_encoder(in_channels=1)
+        )
+        self.solar_encoder = None if solar_encoder is None else solar_encoder(in_channels=2)
+        self.datetime_encoder = (
+            None if datetime_encoder is None else datetime_encoder(in_channels=4)
+        )
 
-            # Update num features
-            fusion_input_features += embedding_dim
+        for encoder in (self.generation_encoder, self.solar_encoder, self.datetime_encoder):
+            if encoder is not None:
+                fusion_input_features += encoder.out_features
 
-        if self.include_sun:
-            self.sun_fc1 = nn.Linear(
-                in_features=2 * (self.forecast_len + self.history_len + 1),
-                out_features=16,
-            )
-
-            # Update num features
-            fusion_input_features += 16
-
-        if self.include_time:
-            self.time_fc1 = nn.Linear(
-                in_features=4 * (self.forecast_len + self.history_len + 1),
-                out_features=32,
-            )
-
-            # Update num features
-            fusion_input_features += 32
-
-        fusion_input_features += self.t0_embedding_dim
-
-        if include_generation_history:
-            # Update num features
-            fusion_input_features += self.history_len + 1
+        if self.t0_embedding_features is not None:
+            fusion_input_features += self.t0_embedding_features
 
         self.output_network = output_network(
             in_features=fusion_input_features,
@@ -264,76 +217,63 @@ class LateFusionModel(BaseModel):
     def forward(self, x: TensorBatch) -> torch.Tensor:
         """Run model forward"""
 
-        if self.use_id_embedding:
-            # eg: x['location_id'] = [1] with location_id_mapping = {1:0}, would give [0]
-            id = torch.tensor(
-                [self.location_id_mapping[i.item()] for i in x["location_id"]],
-                device=x["location_id"].device,
+        if self.location_embedding is not None or self.add_location_channel:
+            # eg: x["location_id"] = ["abc"] with location_id_mapping = {"abc": 0}, would give [0]
+            location_ids = torch.tensor(
+                [self.location_id_mapping[i] for i in x["location_id"]],
+                device=x["t0"].device,
                 dtype=torch.int64,
             )
 
-        modes = OrderedDict()
-        # ******************* Satellite imagery *************************
-        if self.include_sat:
-            # Shape: batch_size, seq_length, channel, height, width
-            sat_data = x["satellite_actual"][:, : self.sat_sequence_len]
-            sat_data = torch.swapaxes(sat_data, 1, 2).float()  # switch time and channels
+        # Each value has shape (batch_size, features). They are concatenated in insertion order,
+        # which must stay fixed for trained weights to line up.
+        encoded_features: dict[str, torch.Tensor] = {}
 
-            if self.add_image_embedding_channel:
-                sat_data = self.sat_embed(sat_data, id)
-            modes["sat"] = self.sat_encoder(sat_data)
+        if self.sat_encoder is not None:
+            # Shape: batch_size, seq_length, channel, x, y
+            satellite_inputs = x["satellite"]
 
-        # *********************** NWP Data ************************************
-        if self.include_nwp:
-            # Loop through potentially many NMPs
-            for nwp_source in self.nwp_encoders_dict:
-                # Shape: batch_size, seq_len, n_chans, height, width
-                nwp_data = x["nwp"][nwp_source]["nwp"].float()
-                nwp_data = torch.swapaxes(nwp_data, 1, 2)  # Switch time and channels
-                # Some NWP variables in our input data have overflowed to NaN
-                nwp_data = torch.clip(nwp_data, min=-50, max=50)
+            if self.add_location_channel:
+                satellite_inputs = self.sat_location_channel(satellite_inputs, location_ids)
 
-                if self.add_image_embedding_channel:
-                    nwp_data = self.nwp_embed_dict[nwp_source](nwp_data, id)
+            encoded_features["satellite"] = self.sat_encoder(satellite_inputs)
 
-                nwp_out = self.nwp_encoders_dict[nwp_source](nwp_data)
-                modes[f"nwp/{nwp_source}"] = nwp_out
+        if self.nwp_encoders is not None:
+            for nwp_source in self.nwp_encoders:
+                # Shape: batch_size, seq_length, channel, x, y
+                nwp_inputs = x["nwp"][nwp_source]
 
-        # *********************** Generation Data *************************************
-        # Add generation yield history
-        if self.include_generation_history:
-            generation_history = x["generation"][:, : self.history_len + 1].float()
-            generation_history = generation_history.reshape(generation_history.shape[0], -1)
-            modes["generation"] = generation_history
+                if self.add_location_channel:
+                    nwp_inputs = self.nwp_location_channels[nwp_source](nwp_inputs, location_ids)
 
-        # Add location-level yield history through PV encoder
-        if self.include_pv:
-            x_tmp = x.copy()
-            x_tmp["generation"] = x_tmp["generation"][:, : self.history_len + 1]
-            modes["generation"] = self.pv_encoder(x_tmp)
+                encoded_features[f"nwp/{nwp_source}"] = self.nwp_encoders[nwp_source](nwp_inputs)
 
-        # ********************** Embedding of location ID ********************
-        if self.use_id_embedding:
-            modes["id"] = self.embed(id)
+        if self.generation_encoder is not None:
+            # Shape: batch_size, seq_length, channel
+            generation_inputs = x["generation_input"].unsqueeze(-1)
+            encoded_features["generation"] = self.generation_encoder(generation_inputs)
 
-        if self.include_sun:
-            sun = torch.cat((x["solar_azimuth"], x["solar_elevation"]), dim=1).float()
-            sun = self.sun_fc1(sun)
-            modes["sun"] = sun
+        if self.location_embedding is not None:
+            encoded_features["location_id"] = self.location_embedding(location_ids)
 
-        if self.include_time:
-            time = [x[k] for k in ["date_sin", "date_cos", "time_sin", "time_cos"]]
-            time = torch.cat(time, dim=1).float()
-            time = self.time_fc1(time)
-            modes["time"] = time
+        if self.solar_encoder is not None:
+            # Shape: batch_size, seq_length, channel
+            solar_inputs = torch.stack([x["solar_azimuth"], x["solar_elevation"]], dim=-1)
+            encoded_features["solar"] = self.solar_encoder(solar_inputs)
 
-        if self.t0_embedding_dim>0:
-            modes["t0_embed"] = x["t0_embedding"]
+        if self.datetime_encoder is not None:
+            # Shape: batch_size, seq_length, channel
+            datetime_inputs = torch.stack(
+                [x[k] for k in ["date_sin", "date_cos", "time_sin", "time_cos"]],
+                dim=-1,
+            )
+            encoded_features["datetime"] = self.datetime_encoder(datetime_inputs)
 
-        out = self.output_network(modes)
+        if self.t0_embedding_features is not None:
+            encoded_features["t0_embedding"] = x["t0_embedding"]
 
-        if self.use_quantile_regression:
-            # Shape: batch_size, seq_length * num_quantiles
-            out = out.reshape(out.shape[0], self.forecast_len, len(self.output_quantiles))
+        all_features = torch.cat(list(encoded_features.values()), dim=1)
+        out = self.output_network(all_features)
 
-        return out
+        # Shape: batch_size, seq_length, num_quantiles
+        return out.reshape(out.shape[0], self.output_sequence_length, len(self.output_quantiles))

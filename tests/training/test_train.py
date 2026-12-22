@@ -2,12 +2,13 @@
 
 from pathlib import Path
 
-import torch
 import pytest
+import torch
 import wandb
 from omegaconf import DictConfig
 
 from pvnet.training.train import train as pvnet_train
+from pvnet.utils import DATA_CONFIG_NAME, FULL_CONFIG_NAME, LOCATIONS_NAME, MODEL_CONFIG_NAME
 
 
 @pytest.fixture()
@@ -70,12 +71,7 @@ def ckpt_cfg(wandb_save_dir: str) -> dict:
     }
 
 
-def build_lit_late_fusion_cfg(
-    interval_minutes: int,
-    include_time: bool,
-    forecast_minutes: int = 480,
-    history_minutes: int = 60,
-) -> dict:
+def build_lit_late_fusion_cfg() -> dict:
     """Build config for PVNetLightningModule + minimal LateFusionModel."""
     return {
         "_target_": "pvnet.training.lightning_module.PVNetLightningModule",
@@ -83,31 +79,29 @@ def build_lit_late_fusion_cfg(
             "_target_": "pvnet.models.LateFusionModel",
             "output_quantiles": [0.1, 0.5, 0.9],
             "sat_encoder": None,
-            "nwp_encoders_dict": None,
-            "add_image_embedding_channel": False,
-            "pv_encoder": None,
+            "nwp_encoders": None,
+            "add_location_channel": False,
             "output_network": {
-                "_target_": "pvnet.models.late_fusion.linear_networks.networks.ResFCNet",
+                "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
                 "_partial_": True,
                 "fc_hidden_features": 128,
                 "n_res_blocks": 6,
-                "res_block_layers": 2,
+                "n_res_block_layers": 2,
                 "dropout_frac": 0.0,
             },
             "location_id_mapping": None,
-            "embedding_dim": None,
-            "include_sun": False,
-            "include_time": include_time,
-            "include_generation_history": True,
-            "forecast_minutes": forecast_minutes,
-            "history_minutes": history_minutes,
-            "interval_minutes": interval_minutes,
+            "location_embedding_dim": None,
+            "generation_encoder": {
+                "_target_": "pvnet.models.late_fusion.time_series_encoders.FlattenEncoder",
+                "_partial_": True,
+                "sequence_length": 3,
+            },
+            "output_sequence_length": 16,
         },
         "optimizer": {
             "_target_": "pvnet.optimizers.Adam",
             "lr": 1e-3,
         },
-        "save_all_validation_results": False,
     }
 
 def test_train_pvnet(
@@ -129,10 +123,7 @@ def test_train_pvnet(
             "num_workers": 0,
             "prefetch_factor": None,
         },
-        "model": build_lit_late_fusion_cfg(
-            interval_minutes=30,
-            include_time=False,
-        ),
+        "model": build_lit_late_fusion_cfg(),
         "logger": logger_cfg,
         "callbacks": ckpt_cfg,
         "trainer": trainer_cfg_cpu,
@@ -145,6 +136,11 @@ def test_train_pvnet(
     # Check that checkpoint exists
     ckpt_paths = list(Path(wandb_save_dir).parent.glob("*/last.ckpt"))
     assert len(ckpt_paths) == 1,  f"expected one checkpoint called last.ckpt at end of epoch, got {ckpt_paths}"
+
+    # Check that the configs and locations needed to publish the model are saved with it
+    save_dir = ckpt_paths[0].parent
+    for filename in [MODEL_CONFIG_NAME, DATA_CONFIG_NAME, LOCATIONS_NAME, FULL_CONFIG_NAME]:
+        assert (save_dir / filename).is_file(), f"{filename} was not saved"
 
 def _assert_same_dict(dict0: dict, dict1: dict, desc: str = ""):
     """
@@ -167,7 +163,7 @@ def test_checkpoint_load(
     wandb_save_dir
 ):
     """Test saving and loading from checkpoint from previous test"""
-    ckpt_epoch0_path = list(Path(wandb_save_dir).parent.glob("*/epoch=0*.ckpt"))[0]
+    ckpt_epoch0_path = next(iter(Path(wandb_save_dir).parent.glob("*/epoch=0*.ckpt")))
 
     # Extend max_epochs by 1 to continue training from checkpoint
     trainer_cfg_cpu['max_epochs'] = 2
@@ -183,10 +179,7 @@ def test_checkpoint_load(
                 "num_workers": 0,
                 "prefetch_factor": None,
             },
-            "model": build_lit_late_fusion_cfg(
-                interval_minutes=30,
-                include_time=False,
-            ),
+            "model": build_lit_late_fusion_cfg(),
             "logger": logger_cfg,
             "callbacks": ckpt_cfg,
             "trainer": trainer_cfg_cpu,

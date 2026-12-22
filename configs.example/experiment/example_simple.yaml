@@ -5,11 +5,10 @@
 
 defaults:
   - override /trainer: default.yaml # choose trainer from 'configs/trainer/'
-  - override /model: multimodal.yaml
-  - override /datamodule: streamed_samples.yaml
+  - override /model: late_fusion.yaml
+  - override /datamodule: default.yaml
   - override /callbacks: default.yaml
   - override /logger: wandb.yaml
-  - override /hydra: default.yaml
 
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
