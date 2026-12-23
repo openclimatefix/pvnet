@@ -43,7 +43,7 @@ class SpatiotemporalEncoder(nn.Module, metaclass=ABCMeta):
         """Run model forward"""
 
 
-def _output_shape_after_layers(
+def output_shape_after_layers(
     input_shape: tuple[int, ...],
     n_layers: int,
     kernel_size: tuple[int, ...],
@@ -176,7 +176,7 @@ class Conv3dEncoder(SpatiotemporalEncoder):
         
         # Track the (time, x, y) output shape through each conv layer
         kernel_size = (temporal_kernel_size, spatial_kernel_size, spatial_kernel_size)
-        cnn_output_shape = _output_shape_after_layers(
+        cnn_output_shape = output_shape_after_layers(
             (sequence_length, image_width_pixels, image_height_pixels),
             n_conv_layers,
             kernel_size,
@@ -270,7 +270,7 @@ class ResidualConv3dEncoder(SpatiotemporalEncoder):
         # Track the (time, x, y) output shape. The convolutions preserve it, so only the pooling
         # after each residual block changes it, halving x and y
         pool_size = (1, 2, 2)
-        cnn_output_shape = _output_shape_after_layers(
+        cnn_output_shape = output_shape_after_layers(
             (sequence_length, image_width_pixels, image_height_pixels),
             n_res_blocks,
             kernel_size=pool_size,

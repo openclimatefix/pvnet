@@ -11,7 +11,7 @@ from ocf_data_sampler.datasets import TensorBatch
 from omegaconf import OmegaConf
 
 from pvnet.datamodule import PVNetDataModule
-from pvnet.models import LateFusionModel
+from pvnet.models import LateFusionModel, TemporalAttentionModel
 
 _top_test_directory = os.path.dirname(os.path.realpath(__file__))
 
@@ -354,6 +354,132 @@ def late_fusion_model_kwargs_generation_history(raw_late_fusion_model_kwargs_gen
 @pytest.fixture()
 def late_fusion_model_generation_history(late_fusion_model_kwargs_generation_history) -> LateFusionModel:
     return LateFusionModel(**late_fusion_model_kwargs_generation_history)
+
+
+@pytest.fixture()
+def raw_temporal_attention_model_kwargs() -> dict:
+    return {
+        "sat_encoder": {
+            "_target_": "pvnet.models.temporal_attention.spatiotemporal_encoders.Conv3dEncoder",
+            "_partial_": True,
+            "sequence_length": 7,
+            "in_channels": 11,
+            "n_conv_layers": 6,
+            "hidden_channels": 32,
+            "image_width_pixels": 24,
+            "image_height_pixels": 24,
+        },
+        "nwp_encoders": {
+            "ukv": {
+                "_target_": (
+                    "pvnet.models.temporal_attention.spatiotemporal_encoders.ResidualConv3dEncoder"
+                ),
+                "_partial_": True,
+                "sequence_length": 11,
+                "in_channels": 4,
+                "n_res_blocks": 2,
+                "hidden_channels": 32,
+                "image_width_pixels": 24,
+                "image_height_pixels": 24,
+            },
+            "ecmwf": {
+                "_target_": "pvnet.models.temporal_attention.spatiotemporal_encoders.Conv3dEncoder",
+                "_partial_": True,
+                "sequence_length": 11,
+                "in_channels": 3,
+                "n_conv_layers": 2,
+                "stride": [1,2,2],
+                "hidden_channels": 32,
+                "image_width_pixels": 12,
+                "image_height_pixels": 12,
+            },
+        },
+        "add_location_channel": True,
+        "attention_network": {
+            "_target_": (
+                "pvnet.models.temporal_attention.attention_networks.PositionalCrossAttentionNetwork"
+            ),
+            "_partial_": True,
+            "n_heads": 4,
+            "dropout_frac": 0.0,
+            "key_query_network": {
+                "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
+                "_partial_": True,
+                "fc_hidden_features": 32,
+                "n_res_blocks": 2,
+            },
+        },
+        "output_network": {
+            "_target_": "pvnet.models.late_fusion.output_networks.ResidualLinearNetwork",
+            "_partial_": True,
+            "fc_hidden_features": 128,
+            "n_res_blocks": 6,
+            "n_res_block_layers": 2,
+            "dropout_frac": 0.0,
+        },
+        "token_size": 64,
+        "location_id_mapping": {str(i): i for i in range(318)},
+        "location_embedding_dim": 16,
+        "generation_encoder": {
+            "_target_": "pvnet.models.temporal_attention.time_series_encoders.LinearPatchEncoder",
+            "_partial_": True,
+            "sequence_length": 3,
+            "patch_length": 2,
+            "stride": 1,
+        },
+        "solar_encoder": {
+            "_target_": "pvnet.models.temporal_attention.time_series_encoders.LinearPatchEncoder",
+            "_partial_": True,
+            "sequence_length": 19,
+            "patch_length": 1,
+            "stride": 1,
+        },
+        "output_sequence_length": 16,
+        "output_quantiles": [0.1, 0.5, 0.9],
+    }
+
+
+@pytest.fixture()
+def temporal_attention_model_kwargs(raw_temporal_attention_model_kwargs) -> dict:
+    return hydra.utils.instantiate(raw_temporal_attention_model_kwargs)
+
+
+@pytest.fixture()
+def temporal_attention_model(temporal_attention_model_kwargs) -> TemporalAttentionModel:
+    return TemporalAttentionModel(**temporal_attention_model_kwargs)
+
+
+@pytest.fixture()
+def raw_temporal_attention_model_kwargs_generation_history(
+    raw_temporal_attention_model_kwargs,
+) -> dict:
+    return {
+        **raw_temporal_attention_model_kwargs,
+        # Set inputs to None/False apart from generation history, datetimes and the t0 embedding
+        "sat_encoder": None,
+        "nwp_encoders": None,
+        "add_location_channel": False,
+        "location_id_mapping": None,
+        "location_embedding_dim": None,
+        "solar_encoder": None,
+        "datetime_encoder": {
+            "_target_": "pvnet.models.temporal_attention.time_series_encoders.LinearPatchEncoder",
+            "_partial_": True,
+            "sequence_length": 19,
+            "patch_length": 4,
+            "stride": 4,
+        },
+        "t0_embedding_features": 3,
+    }
+
+
+@pytest.fixture()
+def temporal_attention_model_generation_history(
+    raw_temporal_attention_model_kwargs_generation_history,
+) -> TemporalAttentionModel:
+    return TemporalAttentionModel(
+        **hydra.utils.instantiate(raw_temporal_attention_model_kwargs_generation_history)
+    )
 
 
 @pytest.fixture

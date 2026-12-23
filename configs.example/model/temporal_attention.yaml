@@ -1,0 +1,123 @@
+_target_: pvnet.training.lightning_module.PVNetLightningModule
+
+# Compile the model with torch.compile, which makes training steps faster after a one-off
+# compilation at the start of training. Set to null to disable, e.g. when training on CPU or
+# debugging.
+compile_mode: "reduce-overhead"
+
+model:
+  _target_: pvnet.models.TemporalAttentionModel
+
+  output_network:
+    _target_: pvnet.models.late_fusion.output_networks.ResidualLinearNetwork
+    _partial_: True
+    fc_hidden_features: 128
+    n_res_blocks: 4
+    n_res_block_layers: 2
+    dropout_frac: 0.0
+
+  attention_network:
+    _target_: pvnet.models.temporal_attention.attention_networks.PositionalCrossAttentionNetwork
+    _partial_: True
+    n_heads: 4
+    dropout_frac: 0.0
+    key_query_network:
+      _target_: pvnet.models.late_fusion.output_networks.ResidualLinearNetwork
+      _partial_: True
+      fc_hidden_features: 64
+      n_res_blocks: 2
+      n_res_block_layers: 2
+      dropout_frac: 0.0
+
+  # Number of time steps in the generation target window of the data config
+  output_sequence_length: 16
+
+  output_quantiles: [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
+
+  # Number of features in each token output by the encoders
+  token_size: 128
+
+  sat_encoder:
+    _target_: pvnet.models.temporal_attention.spatiotemporal_encoders.Conv3dEncoder
+    _partial_: True
+    # Number of time steps in the satellite window of the data config
+    sequence_length: 7
+    in_channels: 11
+    n_conv_layers: 6
+    hidden_channels: 32
+    image_width_pixels: 24
+    image_height_pixels: 24
+
+  nwp_encoders:
+    ukv:
+      _target_: pvnet.models.temporal_attention.spatiotemporal_encoders.Conv3dEncoder
+      _partial_: True
+      # Number of time steps in the ukv window of the data config
+      sequence_length: 11
+      in_channels: 6
+      n_conv_layers: 6
+      hidden_channels: 32
+      image_width_pixels: 24
+      image_height_pixels: 24
+    ecmwf:
+      _target_: pvnet.models.temporal_attention.spatiotemporal_encoders.Conv3dEncoder
+      _partial_: True
+      # Number of time steps in the ecmwf window of the data config
+      sequence_length: 11
+      in_channels: 11
+      n_conv_layers: 4
+      hidden_channels: 32
+      image_width_pixels: 12
+      image_height_pixels: 12
+
+  generation_encoder:
+    _target_: pvnet.models.temporal_attention.time_series_encoders.LinearPatchEncoder
+    _partial_: True
+    # Number of time steps in the generation input window of the data config
+    sequence_length: 5
+    patch_length: 2
+    stride: 1
+
+  solar_encoder:
+    _target_: pvnet.models.temporal_attention.time_series_encoders.LinearPatchEncoder
+    _partial_: True
+    # Number of time steps in the solar_position window of the data config
+    sequence_length: 21
+    patch_length: 1
+    stride: 1
+
+  datetime_encoder:
+    _target_: pvnet.models.temporal_attention.time_series_encoders.LinearPatchEncoder
+    _partial_: True
+    # Number of time steps in the datetime_encoding window of the data config
+    sequence_length: 21
+    patch_length: 4
+    stride: 4
+
+  # The mapping between the location IDs and their embedding indices
+  location_id_mapping:
+    "location_1": 1
+    "site_b_isla_sorna": 2
+    "area_51": 3
+    "room_a113": 4
+  # ...
+
+  location_embedding_dim: 16
+
+  add_location_channel: False
+
+  # The t0 embedding lets the attention shift with where t0 falls between the time steps of each
+  # source. To interpolate between hourly NWP steps, the data config's t0 embedding should include
+  # a period of the NWP step, such as [1h, linear].
+  t0_embedding_features: 5
+
+optimizer:
+  _target_: pvnet.optimizers.EmbAdamWReduceLROnPlateau
+  lr: 0.0001
+  weight_decay: 0.01
+  amsgrad: True
+  # Use the fused implementation of AdamW, which is faster
+  fused: True
+  patience: 5
+  factor: 0.1
+  threshold: 0.002
